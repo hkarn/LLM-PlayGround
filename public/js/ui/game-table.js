@@ -298,16 +298,19 @@ export function gameTable(root, game) {
   async function modelTurn(seat) {
     const m = s.match;
     const who = m.seats[seat];
+    // A person's Undo while the model is asked takes moves off the list: then its answer is dropped.
+    const asked = m.moves.length;
+    const same = () => s.match === m && m.moves.length === asked;
     run.current = seat; run.since = Date.now(); run.note = null;
     run.abort = new AbortController();
     render();
     try {
       const r = who.kind === 'decision' ? await askDecision(m, seat, run.abort.signal) : await askChat(m, seat, run.abort.signal);
-      if (s.match !== m) return; // a new game started meanwhile
+      if (!same()) return; // a new game started meanwhile, or the person took back their move
       if (r.problem) run.problem = { seat, text: r.problem, raw: r.raw, reasoning: r.reasoning };
       else m.moves.push({ seat, kind: who.kind, ...r, ...game.play(m, seat, r.move), ms: Date.now() - run.since });
     } catch (err) {
-      if (err?.name === 'AbortError') { run.paused = true; run.note = { text: `Stopped: ${who.name}'s answer was cancelled. Continue asks again.` }; } else if (s.match === m) run.problem = { seat, text: err.message, raw: run.live?.text, reasoning: run.live?.reasoning };
+      if (err?.name === 'AbortError') { run.paused = true; if (same()) run.note = { text: `Stopped: ${who.name}'s answer was cancelled. Continue asks again.` }; } else if (same()) run.problem = { seat, text: err.message, raw: run.live?.text, reasoning: run.live?.reasoning };
     } finally {
       run.abort = null; run.current = -1; run.live = null; liveParts = null;
       save();
@@ -353,6 +356,34 @@ export function gameTable(root, game) {
     save();
     render();
     loop();
+  }
+
+  // Undo: takes back the last move a person made, and every move after it, so it is that person's
+  // turn again. A model already asked is cancelled (its answer dropped); model moves already made are
+  // taken back after a confirmation, and what they cost stays in the game's total. Pressed again, it
+  // goes back one person move at a time. Everything else (turn, board, scores) follows from the moves.
+  const lastPersonMove = (m) => (m ? m.moves.findLastIndex((e) => e.kind === 'person' && !e.skipped) : -1);
+  function undoInfo() {
+    const m = s.match;
+    const k = lastPersonMove(m);
+    if (k < 0) return null;
+    const e = m.moves[k];
+    const after = m.moves.slice(k + 1).filter((x) => x.kind !== 'person').length;
+    return { k, who: m.seats[e.seat]?.name || 'the player', what: game.describe(e), after };
+  }
+  function undo() {
+    const m = s.match;
+    const u = undoInfo();
+    if (!u) return;
+    const plural = u.after === 1 ? '' : 's';
+    if (u.after && !confirm(`Take back ${u.who}'s ${u.what} and the ${u.after} model move${plural} after it? What they cost stays in this game's total.`)) return;
+    const thinking = run.current >= 0 ? m.seats[run.current]?.name : '';
+    m.moves.splice(u.k);
+    run.problem = null; run.paused = true;
+    run.note = { text: `Took back ${u.who}'s ${u.what}${u.after ? ` and ${u.after} model move${plural}` : ''}.${thinking ? ` ${thinking}'s answer was cancelled.` : ''}` };
+    run.abort?.abort(); // the model being asked, or the pause between model moves
+    save();
+    render();
   }
 
   // Export: the whole game as JSON, to keep or to hand to a model for analysis. Each model move has
@@ -428,6 +459,7 @@ export function gameTable(root, game) {
   const stepBtn = el('button', { type: 'button', class: 'secondary', text: 'One move', title: 'Let the next model make one move, then pause', onclick: () => { run.step = true; run.note = null; loop(); } });
   const pauseBtn = el('button', { type: 'button', class: 'secondary', text: 'Pause', title: 'Pause after the move being made', onclick: () => { run.paused = true; render(); } });
   const exportBtn = el('button', { type: 'button', class: 'secondary', text: 'Export', title: 'Save this game as a JSON file: every move, with what each model was sent, its answer, reason and reasoning', onclick: () => exportGame() });
+  const undoBtn = el('button', { type: 'button', class: 'secondary', text: 'Undo', onclick: () => undo() });
   const stopBtn = el('button', { type: 'button', class: 'secondary', text: 'Stop', title: 'Cancel the answer being written and pause', onclick: () => { run.paused = true; run.abort?.abort(); } });
 
   let ticker = null;
@@ -490,6 +522,9 @@ export function gameTable(root, game) {
     stopBtn.hidden = !run.busy || run.current < 0;
     newBtn.disabled = run.busy;
     exportBtn.hidden = !m || !m.moves.length;
+    const u = undoInfo();
+    undoBtn.hidden = !u;
+    if (u) undoBtn.title = `Take back ${u.who}'s ${u.what}${u.after ? ` and the ${u.after} model move${u.after === 1 ? '' : 's'} after it` : ''}${run.current >= 0 ? `, and cancel ${m.seats[run.current]?.name}'s answer` : ''}`;
   }
 
   function renderSeats() {
@@ -750,7 +785,7 @@ export function gameTable(root, game) {
     game.howTo ? infoBox(`game_${game.id}`, 'How to play · Privacy', ...game.howTo(), el('p', { class: 'muted small', text: 'Privacy: the game runs in your browser and is kept there. Nothing is sent anywhere except the models\' turns, which go with your key to your provider.' })) : null,
     settings,
     el('div', { class: 'gt-play' },
-      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, newBtn, exportBtn), boardBox, seatsBox),
+      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, undoBtn, newBtn, exportBtn), boardBox, seatsBox),
       el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), logBox))));
   fillModels();
   renderSeatEditor();

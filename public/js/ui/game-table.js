@@ -1,7 +1,7 @@
 /* LLM PlayGround: UI component: the game table for board games (Dots and Boxes). Seats for a
    person or a model, the turn loop, asking a model for a move, the move log with each model's
    reason and reasoning, the cost per seat, and the game kept in this browser. */
-import { read, send } from '../adapter.js';
+import { chatDelta, read, send } from '../adapter.js';
 import { errorMessage } from '../core/api.js';
 import { provider } from '../core/providers.js';
 import { state, store } from '../core/state.js';
@@ -29,6 +29,7 @@ import { infoBox } from './tool-layout.js';
 //   scores(match), result(match), describe(entry), board(match, { playable, color, onPlay, last })
 //   again(entry)  why a player moves again ('took b2'), or ''; scoreLabel(n): 'boxes'; howTo(): the
 //                 rules for people, shown in the How to play box (open on the first visit)
+//   boardText(match)  the board drawn in text, for the export
 // A match is plain JSON, kept in localStorage with the players and settings: { options, seats
 // (a copy, with the names used in this game), moves, cost (per seat), provider }. Each move entry has
 // the seat, the game's fields, and for a model its reason, reasoning, model, usage and raw answer.
@@ -40,7 +41,7 @@ const REASONING_CHARS = 20000; // kept per move; longer reasoning is cut, to kee
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const short = (id) => String(id || '').replace(/^~/, '').split('/').pop();
-const money = (x) => `${+Number(x).toFixed(6)}`;
+const money = (x) => `$${+Number(x).toFixed(6)}`;
 const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const sumUsage = (list) => {
   const out = {};
@@ -57,6 +58,15 @@ export function parseAnswer(text) {
   const a = t.indexOf('{');
   const b = t.lastIndexOf('}');
   return a >= 0 && b > a ? tryParse(t.slice(a, b + 1)) : null;
+}
+
+// A string field of a JSON answer that is still arriving: what has come of it so far ("reason"
+// while the model writes it), or '' before the field starts.
+export function partialField(text, key) {
+  const m = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(String(text || ''));
+  if (!m) return '';
+  return m[1].replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\(.)/g, '$1');
 }
 
 // The answer a chat model must give: the reason first, so a model that doesn't think before it
@@ -144,16 +154,18 @@ export function gameTable(root, game) {
 
   // One chat request, streamed (a long think keeps the connection busy, so a VPN that drops silent
   // connections can't cut it), with structured output unless this model has refused it before.
-  async function chat(model, messages, schema, signal) {
+  // onDelta({ text, reasoning }) gets each new piece of the answer while it streams in.
+  async function chat(model, messages, schema, signal, onDelta) {
     const base = { model, messages, max_tokens: s.maxTokens || undefined, temperature: s.temperature ?? undefined };
     const key = `${state.provider}|${model}`;
     let structured = !s.noSchema[key];
     const format = { response_format: { type: 'json_schema', json_schema: { name: 'move', strict: true, schema } } };
-    let { resp } = await send('chat', { ...base, extra: structured ? format : undefined }, { signal, stream: true });
+    const onEvent = onDelta ? (e) => { const d = chatDelta(e); if (d.text || d.reasoning) onDelta(d); } : undefined;
+    let { resp } = await send('chat', { ...base, extra: structured ? format : undefined }, { signal, stream: true, onEvent });
     if (structured && !resp.ok && refusedSchema(resp)) {
       s.noSchema[key] = true;
       structured = false;
-      ({ resp } = await send('chat', base, { signal, stream: true }));
+      ({ resp } = await send('chat', base, { signal, stream: true, onEvent }));
     }
     if (!resp.ok) throw new Error(errorMessage(resp));
     const a = read('chat', resp);
@@ -173,8 +185,21 @@ export function gameTable(root, game) {
     const usages = [];
     let problem = '';
     let r = null;
+    // The move shows in the list at once, with what was sent; the answer fills in as it streams.
+    run.live = { seat, kind: 'chat', model, sent: `${messages[0].content}\n\n--- state ---\n${p.state}`, text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    renderLog(); renderStatus();
+    const onDelta = (d) => {
+      const L = run.live;
+      if (!L) return;
+      L.text += d.text;
+      L.reasoning += d.reasoning;
+      L.firstAt ||= Date.now();
+      L.lastAt = Date.now();
+      liveSoon();
+    };
     for (let attempt = 0; attempt < 2; attempt++) {
-      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal);
+      if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLog(); }
+      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta);
       usages.push(r.usage);
       addCost(seat, r.usage);
       const ans = parseAnswer(r.text);
@@ -203,7 +228,10 @@ export function gameTable(root, game) {
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
     const questions = { move: { type: 'choice', instructions: game.question(m, seat), criteria: Object.fromEntries(legal.map((x) => [x, null])) } };
-    const { resp } = await send('decision', { model, state: `${p.rules}\n\nThe game state:\n${p.state}`, questions }, { signal });
+    const stateText = `${p.rules}\n\nThe game state:\n${p.state}`;
+    run.live = { seat, kind: 'decision', model, sent: `${stateText}\n\n--- question ---\n${questions.move.instructions}\nOptions: ${legal.join(', ')}`, text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    renderLog();
+    const { resp } = await send('decision', { model, state: stateText, questions }, { signal });
     if (!resp.ok) throw new Error(errorMessage(resp));
     const { answers, usage } = read('decision', resp);
     addCost(seat, usage);
@@ -234,9 +262,9 @@ export function gameTable(root, game) {
       if (r.problem) run.problem = { seat, text: r.problem, raw: r.raw, reasoning: r.reasoning };
       else m.moves.push({ seat, kind: who.kind, ...r, ...game.play(m, seat, r.move), ms: Date.now() - run.since });
     } catch (err) {
-      if (err?.name === 'AbortError') { run.paused = true; run.note = { text: `Stopped: ${who.name}'s answer was cancelled. Continue asks again.` }; } else if (s.match === m) run.problem = { seat, text: err.message };
+      if (err?.name === 'AbortError') { run.paused = true; run.note = { text: `Stopped: ${who.name}'s answer was cancelled. Continue asks again.` }; } else if (s.match === m) run.problem = { seat, text: err.message, raw: run.live?.text, reasoning: run.live?.reasoning };
     } finally {
-      run.abort = null; run.current = -1;
+      run.abort = null; run.current = -1; run.live = null; liveParts = null;
       save();
     }
   }
@@ -282,6 +310,42 @@ export function gameTable(root, game) {
     loop();
   }
 
+  // Export: the whole game as JSON, to keep or to hand to a model for analysis. Each model move has
+  // the state it was sent, its raw answer, its reason and its reasoning text; the rules are given once,
+  // as the first model player got them. There is never a key in it.
+  function exportGame() {
+    const m = s.match;
+    if (!m) return;
+    const scores = game.scores(m);
+    const first = m.seats.findIndex((p) => p.kind !== 'person');
+    const modelsOf = (i) => [...new Set(m.moves.filter((e) => e.seat === i && e.model).map((e) => e.model))];
+    const data = {
+      format: 'llm-playground/game', version: 1, game: game.id, exported: new Date().toISOString(), started: m.started,
+      _about: 'A board game played on LLM PlayGround. "rules" is the system prompt the first model player got (each model got it with its own name). For each model move, "state" is the game state it was sent, "answer" its raw reply, "reason" its stated reason, and "reasoning" its reasoning text when the provider returned it. "board" draws the board at the end: + dots, --- and | lines, a player\'s initial in each box they took.',
+      provider: m.provider,
+      options: m.options,
+      result: next() < 0 ? game.result(m) : 'Not finished',
+      players: m.seats.map((p, i) => ({ name: p.name, plays: p.kind, models: p.kind === 'person' ? undefined : modelsOf(i), score: scores[i], cost: +(m.cost?.[i] || 0).toFixed(6) })),
+      rules: first >= 0 ? `${game.prompt({ ...m, moves: [] }, first).rules}${m.seats[first].kind === 'chat' ? `\n\n${game.answer}` : ''}` : undefined,
+      moves: m.moves.map((e, i) => ({
+        n: i + 1, by: m.seats[e.seat]?.name, plays: e.kind,
+        ...(e.skipped ? { skipped: true, problem: e.problem } : { move: e.move, took: e.took?.length ? e.took : undefined }),
+        model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured,
+        seconds: e.ms ? +(e.ms / 1000).toFixed(1) : undefined, cost: e.usage?.cost, usage: e.usage,
+        state: e.kind !== 'person' && !e.skipped ? game.prompt({ ...m, moves: m.moves.slice(0, i) }, e.seat).state : undefined,
+        answer: e.raw, reasoning: e.reasoning || undefined,
+      })),
+      board: game.boardText?.(m),
+    };
+    const d = new Date();
+    const p2 = (x) => String(x).padStart(2, '0');
+    const name = `${game.id}-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = el('a', { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function newGame() {
     if (run.busy) return;
     if (s.match && next() >= 0 && s.match.moves.length && !confirm('End this game and start a new one?')) return;
@@ -315,6 +379,7 @@ export function gameTable(root, game) {
   const continueBtn = el('button', { type: 'button', class: 'primary', text: 'Continue', onclick: () => { run.paused = false; run.note = null; loop(); } });
   const stepBtn = el('button', { type: 'button', class: 'secondary', text: 'One move', title: 'Let the next model make one move, then pause', onclick: () => { run.step = true; run.note = null; loop(); } });
   const pauseBtn = el('button', { type: 'button', class: 'secondary', text: 'Pause', title: 'Pause after the move being made', onclick: () => { run.paused = true; render(); } });
+  const exportBtn = el('button', { type: 'button', class: 'secondary', text: 'Export', title: 'Save this game as a JSON file: every move, with what each model was sent, its answer, reason and reasoning', onclick: () => exportGame() });
   const stopBtn = el('button', { type: 'button', class: 'secondary', text: 'Stop', title: 'Cancel the answer being written and pause', onclick: () => { run.paused = true; run.abort?.abort(); } });
 
   let ticker = null;
@@ -340,8 +405,7 @@ export function gameTable(root, game) {
       parts.push(el('span', {}, el('strong', { text: 'Ready to play: ' }), `${andList(who)}. Press `, el('strong', { text: 'New game' }), ' to start, or change the players under Players and settings.'));
     } else if (seat < 0) parts.push(el('strong', { text: game.result(m) }), el('span', { class: 'muted', text: 'Press New game to play again.' }));
     else if (run.current >= 0) {
-      const sec = Math.round((Date.now() - run.since) / 1000);
-      parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }), ` is thinking… ${sec} s`));
+      parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }), ` is ${liveState()}`));
     } else if (who.kind === 'person') {
       // After a box, the same player goes again: say why.
       const last = m.moves.at(-1);
@@ -354,7 +418,7 @@ export function gameTable(root, game) {
     if (run.note) parts.push(el('div', { class: `small ${run.note.warn ? 'gt-warn' : 'muted'}`, text: run.note.text }));
     statusBox.replaceChildren(...parts);
     // While a model thinks, its seconds count up.
-    if (run.current >= 0 && !ticker) ticker = setInterval(() => (run.current >= 0 ? renderStatus() : (clearInterval(ticker), ticker = null)), 1000);
+    if (run.current >= 0 && !ticker) ticker = setInterval(() => { if (run.current >= 0) { renderStatus(); updateLive(); } else { clearInterval(ticker); ticker = null; } }, 1000);
   }
 
   function renderBoard() {
@@ -377,6 +441,7 @@ export function gameTable(root, game) {
     pauseBtn.hidden = over || run.paused || !run.busy;
     stopBtn.hidden = !run.busy || run.current < 0;
     newBtn.disabled = run.busy;
+    exportBtn.hidden = !m || !m.moves.length;
   }
 
   function renderSeats() {
@@ -397,11 +462,78 @@ export function gameTable(root, game) {
     }), total ? el('div', { class: 'muted small', text: `This game has cost ${money(total)}.` }) : '');
   }
 
+  // What the model is doing, from what its stream has brought so far: still waiting for the first
+  // piece, reasoning, or writing its answer; and how long nothing new has come, so a stalled model
+  // shows as one.
+  function liveState() {
+    const L = run.live;
+    const now = Date.now();
+    const sec = Math.round((now - run.since) / 1000);
+    if (!L) return `thinking… ${sec} s`;
+    if (L.kind === 'decision') return `waiting for the decision model… ${sec} s`;
+    const quiet = L.lastAt && now - L.lastAt > 15000 ? ` · nothing new for ${Math.round((now - L.lastAt) / 1000)} s` : '';
+    if (!L.firstAt) return `waiting for the model to start… ${sec} s`;
+    return `${L.text ? 'writing its answer' : 'reasoning'}… ${sec} s${quiet}`;
+  }
+
+  // The move being made, at the top of the list: what was sent, then the reasoning, the answer and
+  // the reason as they stream in. Drawn once per ask; the stream only updates its text.
+  let liveParts = null;
+  let liveTimer = null;
+  const liveSoon = () => { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; updateLive(); }, 60); };
+  // Keeps a growing text scrolled to its end, unless the user scrolled up to read.
+  const follow = (pre, text) => {
+    const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
+    if (pre.textContent !== text) pre.textContent = text;
+    if (atEnd) pre.scrollTop = pre.scrollHeight;
+  };
+  function buildLive() {
+    const L = run.live;
+    const m = s.match;
+    const who = m.seats[L.seat];
+    const parts = {
+      state: el('span', { class: 'muted small' }),
+      move: el('code', {}),
+      reason: el('div', { class: 'gt-reason' }),
+      reasoningPre: el('pre', { class: 'gt-pre' }),
+      answerPre: el('pre', { class: 'gt-pre' }),
+    };
+    parts.reasoningBox = el('details', { class: 'gt-more', open: '' }, el('summary', { text: 'Reasoning' }), parts.reasoningPre);
+    parts.answerBox = el('details', { class: 'gt-more', open: '' }, el('summary', { text: 'Answer' }), parts.answerPre);
+    liveParts = parts;
+    const node = el('div', { class: 'gt-entry live' },
+      el('span', { class: 'gt-num muted small', text: String(m.moves.length + 1) }),
+      avatar(who.name, who.color),
+      el('div', { class: 'gt-entry-text' },
+        el('div', {}, el('strong', { text: who.name }), ' ', parts.move, ' ', parts.state),
+        el('div', { class: 'muted small', text: short(L.model) }),
+        L.problem ? el('div', { class: 'small gt-warn', text: `Asked again: ${L.problem}.` }) : null,
+        parts.reason, parts.reasoningBox, parts.answerBox,
+        el('details', { class: 'gt-more gt-sent', open: '' }, el('summary', { text: 'Sent' }), el('pre', { class: 'gt-pre', text: L.sent }))));
+    updateLive();
+    return node;
+  }
+  function updateLive() {
+    const L = run.live;
+    const p = liveParts;
+    if (!L || !p) return;
+    p.state.textContent = liveState();
+    const reason = partialField(L.text, 'reason');
+    p.reason.textContent = reason;
+    p.reason.hidden = !reason;
+    p.move.textContent = partialField(L.text, 'move') || '…';
+    follow(p.reasoningPre, L.reasoning);
+    p.reasoningBox.hidden = !L.reasoning;
+    follow(p.answerPre, L.text);
+    p.answerBox.hidden = !L.text;
+  }
+
   // Newest first. Each model move shows its reason; the reasoning text, the decision model's top
   // choices and what was sent and answered are folded under it. Hovering a move marks it on the board.
   function renderLog() {
     const m = s.match;
-    if (!m || !m.moves.length) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Every move shows here. A model\'s move comes with its reason, so you can follow how it thinks.' })); return; }
+    const live = m && run.live ? buildLive() : null;
+    if (!m || (!m.moves.length && !live)) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Every move shows here. A model\'s move comes with its reason, so you can follow how it thinks.' })); return; }
     const items = m.moves.map((e, i) => {
       const who = m.seats[e.seat] || { name: '?', color: '#888' };
       const meta = [e.model ? short(e.model) : '', e.usage?.cost ? money(e.usage.cost) : '', e.ms ? `${(e.ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
@@ -437,7 +569,7 @@ export function gameTable(root, game) {
       }
       return node;
     });
-    logBox.replaceChildren(...items.reverse());
+    logBox.replaceChildren(...(live ? [live] : []), ...items.reverse());
   }
 
   function render() {
@@ -517,7 +649,7 @@ export function gameTable(root, game) {
     game.howTo ? infoBox(`game_${game.id}`, 'How to play · Privacy', ...game.howTo(), el('p', { class: 'muted small', text: 'Privacy: the game runs in your browser and is kept there. Nothing is sent anywhere except the models\' turns, which go with your key to your provider.' })) : null,
     settings,
     el('div', { class: 'gt-play' },
-      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, newBtn), boardBox, seatsBox),
+      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, newBtn, exportBtn), boardBox, seatsBox),
       el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), logBox))));
   fillModels();
   renderSeatEditor();

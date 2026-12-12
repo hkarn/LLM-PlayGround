@@ -53,11 +53,13 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - The buttons sit above the board, under the line that says whose turn it is.
 - On your turn that line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
 - When you close a box, the line says which one and that you go again.
-- While a model thinks, the line shows who and for how many seconds.
+- While a model thinks, its move shows at once at the top of **Moves**, with what it was sent (**Sent**). Its reasoning, its answer and its reason fill in as they arrive.
+- The line above the board says what the model is doing: waiting for the model to start, reasoning, or writing its answer, with the seconds so far. If nothing new arrives for 15 seconds, it adds "nothing new for … s", so a stuck model looks different from a thinking one. **Stop** ends the wait.
 - **Pause** stops after the move being made. **Stop** cancels the answer being written and pauses; **Continue** asks that player again.
 - When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
 - Under the board, each player's boxes, and what their model has cost in this game.
 - Before a game, the board shows empty in the size you picked.
+- **Export** saves the game as a JSON file (`dots-and-boxes-<date>-<time>.json`). It has the rules the models got, and every move: who made it, the line, and for a model the game state it was sent, its answer, its reason, its reasoning text, the time and the cost. The board is drawn in text at the end. Give it to a model to analyse a game, such as why a model kept giving boxes away. There is never a key in it.
 
 ## The moves
 

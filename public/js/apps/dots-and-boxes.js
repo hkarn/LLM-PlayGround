@@ -128,6 +128,27 @@ function result(m) {
   return winners.length === 1 ? `${winners[0]} wins with ${boxes}.` : `${andList(winners)} share the win with ${boxes} each.`;
 }
 
+// The board in text, for the export: + dots, --- and | the lines drawn, and in each box the
+// initial of the player who took it.
+function boardText(m) {
+  const { g, drawn, owner } = derive(m);
+  const n = g.n;
+  const out = [`    ${Array.from({ length: n + 1 }, (_, c) => letter(c)).join('   ')}`];
+  for (let r = 0; r <= n; r++) {
+    let row = String(r + 1).padEnd(4);
+    for (let c = 0; c <= n; c++) row += `+${c < n ? (drawn.has(across(c, r)) ? '---' : '   ') : ''}`;
+    out.push(row.trimEnd());
+    if (r === n) break;
+    let mid = '    ';
+    for (let c = 0; c <= n; c++) {
+      mid += drawn.has(down(c, r)) ? '|' : ' ';
+      if (c < n) mid += owner.has(dot(c, r)) ? ` ${(m.seats[owner.get(dot(c, r))].name || '?')[0].toUpperCase()} ` : '   ';
+    }
+    out.push(mid.trimEnd());
+  }
+  return out.join('\n');
+}
+
 /* ---- The board (SVG) ---- */
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => {
@@ -226,6 +247,7 @@ export const DOTS_AND_BOXES = {
   again: (e) => (e.took?.length ? `took ${andList(e.took)}` : ''),
   scoreLabel: (n) => (n === 1 ? 'box' : 'boxes'),
   howTo,
+  boardText,
   board,
 };
 

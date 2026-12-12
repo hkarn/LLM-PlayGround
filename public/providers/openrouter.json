@@ -2,6 +2,7 @@
   "_notes": [
     "output_modalities=all lists every model group (chat, image, embeddings, rerank, video, speech, transcription, decisions); without it /models only returns text models.",
     "Decisions are at /api/alpha/decisions: the base URL with /v1 replaced by /alpha.",
+    "Reasoning is set with reasoning: { effort } (none, minimal, low, medium, high, xhigh or max, as each model's supported_efforts allows; openrouter.ai/docs/use-cases/reasoning-tokens, read 2026-12-12), not reasoning_effort, so endpoints.chat has its own lowReasoning and reasoningLevels. Off is reasoning: { enabled: false }, as lowReasoning was tested with (2026-11-22). The reasoning text comes back in message.reasoning (delta.reasoning when streamed).",
     "Images and image edits both POST /images; edits are JSON with the pictures as data URLs in input_references, and no mask (endpoints.imageEdit).",
     "Image and video options come per model from /images/models and /videos/models; suggest covers what no list gives. /audio/speech only returns mp3 or pcm (pcm does not play in the page).",
     "guide is the text of the Providers tab: how hard the setup is (level 1-4 and ease), a summary, the steps, and what is good or to watch. Shown with the signup link."
@@ -25,7 +26,15 @@
   },
   "speechVoices": "speech-voices.json",
   "endpoints": {
-    "chat": { "lowReasoning": [{ "reasoning": { "enabled": false } }, { "reasoning": { "effort": "low" } }] },
+    "chat": {
+      "lowReasoning": [{ "reasoning": { "enabled": false } }, { "reasoning": { "effort": "low" } }],
+      "reasoningLevels": {
+        "none": { "reasoning": { "enabled": false } },
+        "low": { "reasoning": { "effort": "low" } },
+        "medium": { "reasoning": { "effort": "medium" } },
+        "high": { "reasoning": { "effort": "high" } }
+      }
+    },
     "decision": {
       "base": {
         "replace": [

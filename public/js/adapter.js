@@ -103,6 +103,22 @@ const describe = (f) => `${f.name} (${f.type || 'unknown type'}, ${(f.size / 102
 // Returns { resp, request, curl, dropped }: request and curl are what was sent, with file contents
 // shortened for display; dropped lists inputs this endpoint cannot take. `provider` (an id) sends it
 // to that provider instead of the selected one; read() and follow() take it the same way.
+// The new text and reasoning text in one chunk of a streamed chat answer, for an app that shows the
+// answer while it arrives (send's onEvent). Same reading as assembleChat below.
+const deltaParts = (d) => {
+  const r = d.reasoning ?? d.reasoning_content;
+  return { text: typeof d.content === 'string' ? d.content : '', reasoning: typeof r === 'string' ? r : '' };
+};
+export function chatDelta(e) {
+  const out = { text: '', reasoning: '' };
+  for (const c of (e && typeof e === 'object' && e.choices) || []) {
+    const d = deltaParts(c.delta || c.message || {});
+    out.text += d.text;
+    out.reasoning += d.reasoning;
+  }
+  return out;
+}
+
 // A streamed chat answer (server-sent events, OpenAI style: chunks with choices[].delta) put back
 // together as the chat.completion the app reads: the text, the reasoning text (delta.reasoning or
 // delta.reasoning_content), tool calls joined by index, the finish reason, and the usage from the
@@ -122,9 +138,9 @@ export function assembleChat(events) {
     if (e.usage) out.usage = e.usage;
     for (const c of e.choices || []) {
       const d = c.delta || c.message || {};
-      if (typeof d.content === 'string') msg.content += d.content;
-      const r = d.reasoning ?? d.reasoning_content;
-      if (typeof r === 'string') reasoning += r;
+      const part = deltaParts(d);
+      msg.content += part.text;
+      reasoning += part.reasoning;
       for (const t of d.tool_calls || []) {
         const i = Number.isInteger(t.index) ? t.index : tools.length;
         const cur = tools[i] ||= { id: t.id, type: t.type || 'function', function: { name: '', arguments: '' } };

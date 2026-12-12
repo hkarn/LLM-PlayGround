@@ -3,7 +3,7 @@
 A playground for AI models from providers and routers such as OpenRouter and Requesty. Pick a model, send it something, and see exactly what comes back. It also has a few small tools and games built on those models.
 
 - **Tools:** draw the last scene of a DreamGen story, turn it into a short video clip, or make videos from your own prompts.
-- **Games:** AI Group Chat, where several AI characters, each on its own model, talk with you and with each other.
+- **Games:** AI Group Chat, where several AI characters, each on its own model, talk with you and with each other; and Dots and Boxes, where you play against models (or watch them play each other) and see why they move.
 - **API tester:** one tab per kind of request (chat, images, video, speech, transcription, embeddings and more), showing the answer, the raw response and a ready-to-run `curl` command.
 
 **Try it now at <https://arnoldson.dev/LLM-PlayGround/>.** Nothing to install.
@@ -64,7 +64,7 @@ A key typed in the page always wins over the one in `.env`. Only do this on your
 | --- | --- |
 | **Welcome** (the logo) | What the site is, how to start, links to every tool, and for each provider how hard it is to set up, the steps and its sign-up link (click the logo to get back here). The sun, moon or half circle at the top right switches between light, dark and your system's setting |
 | **Tools** | Draw the DreamGen Scene · Animate the DreamGen Scene · Video Generator. Click **Tools** (or **Games**) in the top bar to go to the one you used last; while you are in it, that click opens a menu of them; inside one, its title is a drop-down to jump to another, and **←** goes back to the list |
-| **Games** | AI Group Chat |
+| **Games** | AI Group Chat · Dots and Boxes |
 | **API tester ▸** | Chat, Decision, Embeddings, Rerank, Image, Image edit, Video, Speech, Transcriptions |
 | **Filter models** | A model filter that narrows every model list on the page, and the full model list |
 
@@ -82,6 +82,7 @@ Nothing is sent to us or to any third party except your own requests, with your 
 - [Animate the DreamGen Scene](docs/guides/animate-dreamgen-scene.md)
 - [Video Generator](docs/guides/video-generator.md)
 - [AI Group Chat](docs/guides/ai-group-chat.md)
+- [Dots and Boxes](docs/guides/dots-and-boxes.md)
 - [API tester](docs/guides/api-tester.md), including the model filter and direct links
 
 **Reference** (all of it in [`docs/`](docs/README.md)):

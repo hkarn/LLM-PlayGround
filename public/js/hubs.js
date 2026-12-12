@@ -1,5 +1,6 @@
 /* LLM PlayGround: Games and Tools hubs (icon launcher, apps list) and direct links (#tab, #hub, #hub/app-id). */
 import { fill } from './adapter.js';
+import { renderDotsAndBoxes } from './apps/dots-and-boxes.js';
 import { renderDreamGenScene } from './apps/dreamgen-scene.js';
 import { renderDreamGenVideo } from './apps/dreamgen-video.js';
 import { renderGroupChat } from './apps/group-chat.js';
@@ -21,6 +22,7 @@ export const ICONS = {
   groupChat: '<path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M17 9h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-4a2 2 0 0 1-2-2v-1"/>',
   video: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-3v10l-6-3z"/>',
   scene: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+  dots: '<path d="M5 5h7v7H5zM12 12h7M19 12v7"/><g fill="currentColor" stroke="none"><circle cx="5" cy="5" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="19" cy="5" r="1.6"/><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/><circle cx="5" cy="19" r="1.6"/><circle cx="12" cy="19" r="1.6"/><circle cx="19" cy="19" r="1.6"/></g>',
   sceneVideo: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/><path d="M3 9h2M3 15h2M19 9h2M19 15h2"/>',
 };
 
@@ -33,6 +35,8 @@ export const APPS = {
   games: [
     { id: 'group-chat', title: 'AI Group Chat', icon: ICONS.groupChat, status: 'Prototype',
       blurb: 'Several AI characters, each on its own model, chat with you and with each other.', render: renderGroupChat },
+    { id: 'dots-and-boxes', title: 'Dots and Boxes', icon: ICONS.dots,
+      blurb: 'Draw lines and close boxes against models, or watch models play each other and read why they move.', render: renderDotsAndBoxes },
   ],
   tools: [
     { id: 'dreamgen-scene', title: 'Draw the DreamGen Scene', icon: ICONS.scene,

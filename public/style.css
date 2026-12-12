@@ -485,6 +485,80 @@ button.danger { color: var(--err); }
 .gc-buttons button.primary { align-self: stretch; }
 @media (max-width: 520px) { .gc-compose { flex-direction: column; } .gc-buttons { flex-direction: row; flex-wrap: wrap; } }
 
+/* Board games (ui/game-table.js): the Players and settings bar (the same look as AI Group Chat's),
+   then the board with its status, controls and scores, and the moves beside it. */
+.game-table { display: flex; flex-direction: column; gap: 14px; font-size: 15px; }
+.game-table .tool-about > summary { font-size: 15.5px; }
+/* How to play: the rules, each with a small picture of one box. */
+.dab-howto { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 10px 0 4px; }
+.dab-howto figure { margin: 0; display: flex; gap: 10px; align-items: center; flex: 1 1 220px; }
+.dab-howto svg { width: 64px; height: 64px; flex: none; }
+.dab-howto .dab-line { stroke-width: 4; }
+.dab-howto .dab-mini-new { stroke: var(--accent); }
+.dab-mini-box { fill: var(--accent); fill-opacity: .25; }
+.dab-mini-initial { fill: var(--accent); font-size: 20px; }
+.gt-settings { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.gt-settings[open] { border-bottom: 1px solid var(--border); }
+.gt-seat-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.gt-seat-edit { display: grid; grid-template-columns: 18px 40px minmax(90px, 160px) minmax(120px, 170px) minmax(160px, 1fr) auto; gap: 8px; align-items: center; width: 100%; }
+.gt-seat-edit input[type=color] { width: 40px; height: 28px; padding: 0 2px; }
+/* A chat player's model and, beside it, its reasoning level. */
+.gt-model-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.gt-model-cell > :first-child { flex: 1 1 160px; min-width: 0; }
+.gt-model-cell > select { flex: 0 0 auto; }
+/* Narrow: number, colour, name and × on the first line; what plays and the model under the name. */
+@media (max-width: 640px) {
+  .gt-seat-edit { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }
+  .gt-seat-edit > :nth-child(4), .gt-seat-edit > :nth-child(5) { grid-column: 3; }
+  .gt-seat-edit > :last-child { grid-column: 4; grid-row: 1; }
+}
+.gt-play { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .gt-play { grid-template-columns: minmax(0, 1fr); } }
+.gt-main, .gt-side { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.gt-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 34px; }
+.gt-status > div { flex-basis: 100%; }
+.gt-avatar { width: 26px; height: 26px; font-size: 13px; }
+.gt-problem { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.gt-warn { color: var(--warn); }
+.gt-empty { margin: auto; text-align: center; padding: 24px 0; }
+.gt-controls button.primary { align-self: auto; }
+.gt-seats { display: flex; flex-direction: column; gap: 6px; }
+.gt-seat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 4px 10px; padding: 5px 8px; border: 1px solid transparent; border-radius: 8px; }
+.gt-seat.turn { border-color: var(--accent); background: var(--highlight); }
+.gt-seat.thinking .gt-avatar { animation: gc-blink 1.2s infinite; }
+.gt-seat-text { min-width: 0; }
+.gt-score { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.gt-cost { font-variant-numeric: tabular-nums; }
+.gt-log { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; padding-right: 4px; }
+.gt-entry { display: grid; grid-template-columns: 2.2em auto minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 4px; border-radius: 8px; }
+.gt-entry:hover { background: var(--highlight); }
+.gt-entry.skipped { opacity: .75; }
+/* The move being made: it fills in while the model's answer streams in. */
+.gt-entry.live { border: 1px solid var(--accent); background: var(--highlight); }
+.gt-entry.live .gt-pre { max-height: 180px; }
+.gt-entry.live .gt-sent .gt-pre { max-height: 120px; }
+.gt-entry .gt-num { text-align: right; padding-top: 5px; font-variant-numeric: tabular-nums; }
+.gt-entry-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.gt-entry-text .tag { margin-left: 6px; }
+.gt-tag-warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.gt-reason { overflow-wrap: anywhere; }
+.gt-odds { display: flex; flex-wrap: wrap; gap: 4px; }
+.gt-more summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.gt-pre { max-height: 300px; font-size: 12px; word-break: normal; overflow-wrap: anywhere; }
+/* The Dots and Boxes board (apps/dots-and-boxes.js). */
+.dab-board { display: block; width: 100%; max-width: 520px; height: auto; margin: 0 auto; user-select: none; }
+.dab-dot { fill: var(--text); }
+.dab-line { stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
+.dab-line.last { stroke-width: 6; }
+.dab-ghost { stroke: var(--border); stroke-width: 2; stroke-dasharray: 1 7; stroke-linecap: round; }
+.dab-open { cursor: pointer; outline: none; }
+.dab-open .hit { stroke: transparent; stroke-width: 20; }
+.dab-open .preview { stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1 7; opacity: .9; }
+.dab-open:hover .preview, .dab-open:focus-visible .preview { stroke-width: 6; stroke-dasharray: none; opacity: .75; }
+.dab-board .gt-hl { stroke: var(--accent) !important; stroke-width: 9; }
+.dab-label { fill: var(--muted); font-size: 14px; text-anchor: middle; dominant-baseline: middle; }
+.dab-initial { font-size: 22px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+
 /* Video Generator mock */
 .vidgen { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1.4fr); gap: 16px; }
 @media (max-width: 900px) { .vidgen { grid-template-columns: 1fr; } }

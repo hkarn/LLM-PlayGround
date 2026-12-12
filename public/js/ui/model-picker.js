@@ -9,6 +9,29 @@ import { rememberFold } from './fold.js';
 /* ------------------------------------------------------------------ */
 /* Model pickers                                                       */
 /* ------------------------------------------------------------------ */
+// The curated entries of a kind that are on this key: { <model id>: entry }, in the file's order
+// (providers/curated-models.json), or null when the kind has no list. An entry names a model
+// ("claude-haiku-5.5"); it matches an id whose last part is that name, ignoring case, . versus -,
+// a region (@eu), a variant (:flex) and, failing an exact match, a trailing date tag (-0731).
+// A model of that kind wins, then the first plain match (no region or variant), so one entry
+// shows once. Used by the pickers' "curated" box and by the games' default models.
+const norm = (x) => String(x).toLowerCase().replace(/\./g, '-');
+const nameOf = (id) => norm(String(id).replace(/^~/, '').split('/').pop().replace(/[@:].*$/, ''));
+export function curatedOnKey(category) {
+  const entries = CURATED[category];
+  if (!Array.isArray(entries)) return null;
+  const found = {};
+  for (const e of entries) {
+    const want = norm(e.name);
+    const named = state.models.filter((m) => nameOf(m.id) === want || nameOf(m.id).replace(/-\d{4}$/, '') === want);
+    // Models of this kind first: Requesty lists Gemini's image models as chat models too.
+    const hits = [...named.filter((m) => m._category === category), ...named.filter((m) => m._category !== category)];
+    const pick = hits.find((m) => !/[@:]/.test(m.id) && nameOf(m.id) === want) || hits.find((m) => !/[@:]/.test(m.id)) || hits[0];
+    if (pick && !found[pick.id]) found[pick.id] = e;
+  }
+  return found;
+}
+
 export function setupPicker(picker) {
   const category = picker.dataset.category;
   const select = el('select', { name: 'model' });
@@ -23,29 +46,9 @@ export function setupPicker(picker) {
   const curatedLabel = el('label', { class: 'inline small', title: 'Only models we have tested for this' }, curated, 'curated');
   const curatedKey = `picker_curated_${category}_tools`;
   curated.checked = offered && (store.get(curatedKey) ?? (picker.dataset.curated === 'on' ? '1' : '0')) === '1';
-  // The curated entries on this key: { <model id>: entry }, in the file's order. An entry names a
-  // model ("claude-haiku-5.5"); it matches an id whose last part is that name, ignoring case, . versus -,
-  // a region (@eu), a variant (:flex) and, failing an exact match, a trailing date tag (-0731).
-  // A model of the picker's kind wins, then the first plain match (no region or variant), so one
-  // entry shows once.
-  const norm = (x) => String(x).toLowerCase().replace(/\./g, '-');
-  const nameOf = (id) => norm(String(id).replace(/^~/, '').split('/').pop().replace(/[@:].*$/, ''));
   // "FLUX.2 klein 4B · $", "Qwen Image 3 · $$ · draft", "MAI Image 2.6 · draft" (no price before a test).
   const curatedText = (e) => [e.label, e.price, e.draft ? 'draft' : ''].filter(Boolean).join(' · ');
-  const curatedList = () => {
-    const entries = CURATED[category];
-    if (!Array.isArray(entries)) return null;
-    const found = {};
-    for (const e of entries) {
-      const want = norm(e.name);
-      const named = state.models.filter((m) => nameOf(m.id) === want || nameOf(m.id).replace(/-\d{4}$/, '') === want);
-      // Models of this picker's kind first: Requesty lists Gemini's image models as chat models too.
-      const hits = [...named.filter((m) => m._category === category), ...named.filter((m) => m._category !== category)];
-      const pick = hits.find((m) => !/[@:]/.test(m.id) && nameOf(m.id) === want) || hits.find((m) => !/[@:]/.test(m.id)) || hits[0];
-      if (pick && !found[pick.id]) found[pick.id] = e;
-    }
-    return found;
-  };
+  const curatedList = () => curatedOnKey(category);
   const info = el('div', { class: 'model-info' });
   // Shown while the model filter (Filter models tab) hides some of the list.
   const filterNote = el('p', { class: 'muted small filter-note', hidden: true }, 'Model filter on. ', el('a', { href: '#models', text: 'Edit it' }));

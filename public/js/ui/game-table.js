@@ -41,6 +41,12 @@ const KINDS = { person: 'Person', chat: 'Chat model', decision: 'Decision model'
 const REASONING = { default: 'Model default', none: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
 const DELAYS = [[0, 'None'], [500, '0.5 s'], [1000, '1 s'], [2000, '2 s'], [4000, '4 s']];
 const REASONING_CHARS = 20000; // kept per move; longer reasoning is cut, to keep the saved game small
+// Play hints: advice the person setting up a game gives one player's model, and no other. The rules
+// stay the same for every player, so a game still compares models fairly; hints come after them,
+// before the answer format, and every move made with hints is marked and exported with them.
+const HINTS_MAX = 2000;
+const hintsOf = (cfg) => (typeof cfg?.hints === 'string' ? cfg.hints.trim().slice(0, HINTS_MAX) : '');
+const withHints = (rules, hints) => (hints ? `${rules}\n\nPlay hints for you, from the person who set up this game:\n${hints}` : rules);
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const short = (id) => String(id || '').replace(/^~/, '').split('/').pop();
@@ -110,7 +116,7 @@ function load(game) {
       const s = { ...d, ...x, options: { ...d.options, ...x.options }, noSchema: { ...x.noSchema }, noReasoning: { ...x.noReasoning } };
       s.seats = s.seats.map((c, i) => ({ id: c.id || uid(), name: String(c.name || `Player ${i + 1}`), kind: KINDS[c.kind] ? c.kind : 'chat',
         color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : SEAT_COLORS[i % SEAT_COLORS.length], chat: { ...c.chat }, decision: { ...c.decision },
-        reasoning: REASONING[c.reasoning] ? c.reasoning : 'default' }));
+        reasoning: REASONING[c.reasoning] ? c.reasoning : 'default', hints: hintsOf(c) }));
       if (s.match && !(Array.isArray(s.match.moves) && Array.isArray(s.match.seats) && s.match.options)) s.match = null;
       return s;
     }
@@ -134,13 +140,14 @@ export function gameTable(root, game) {
   const prov = () => (ongoing() && s.match.provider) || state.provider;
   const modelOf = (cfg, kind, id = prov()) => (cfg?.[kind]?.[id] || '').trim();
   const noDecisions = (id = prov()) => Boolean(provider(id)?.unsupported?.includes('decision'));
-  // What a model was sent for a move, as shown under it: the rules and the state, and for a decision
-  // model its question and the options (the open moves).
-  const sentFor = (m, seat, kind) => {
+  // What a model was sent for a move, as shown under it: the rules (with that player's hints, if it
+  // had any) and the state, and for a decision model its question and the options (the open moves).
+  const sentFor = (m, seat, kind, hints = '') => {
     const p = game.prompt(m, seat);
+    const rules = withHints(p.rules, hints);
     return kind === 'decision'
-      ? `${p.rules}\n\n${p.state}\n\n--- question ---\n${game.question(m, seat)}\nOptions: ${game.legal(m).join(', ')}`
-      : `${p.rules}\n\n${game.answer}\n\n--- state ---\n${p.state}`;
+      ? `${rules}\n\n${p.state}\n\n--- question ---\n${game.question(m, seat)}\nOptions: ${game.legal(m).join(', ')}`
+      : `${rules}\n\n${game.answer}\n\n--- state ---\n${p.state}`;
   };
 
   // A chat seat with no model on this provider gets one of the tested chat models on the key
@@ -216,12 +223,13 @@ export function gameTable(root, game) {
     if (!model) throw new Error(`${who.name} has no chat model. Pick one under Players and settings.`);
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
-    const messages = [{ role: 'system', content: `${p.rules}\n\n${game.answer}` }, { role: 'user', content: p.state }];
+    const hints = hintsOf(cfgOf(who));
+    const messages = [{ role: 'system', content: `${withHints(p.rules, hints)}\n\n${game.answer}` }, { role: 'user', content: p.state }];
     const usages = [];
     let problem = '';
     let r = null;
     // The move shows in the list at once, with what was sent; the answer fills in as it streams.
-    run.live = { seat, kind: 'chat', model, sent: sentFor(m, seat, 'chat'), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    run.live = { seat, kind: 'chat', model, hints, sent: sentFor(m, seat, 'chat', hints), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog(); renderStatus();
     const onDelta = (d) => {
       const L = run.live;
@@ -242,7 +250,7 @@ export function gameTable(root, game) {
       const move = said ? game.normalize(said, m) : null;
       if (move && legal.includes(move)) {
         return { move, reason: typeof ans.reason === 'string' ? ans.reason.trim() : '', reasoning: r.reasoning.slice(0, REASONING_CHARS),
-          raw: r.text, model: r.model, usage: sumUsage(usages), structured: r.structured, level: r.level, levelRefused: r.levelRefused, retried: attempt ? problem : undefined };
+          raw: r.text, model: r.model, usage: sumUsage(usages), structured: r.structured, level: r.level, levelRefused: r.levelRefused, retried: attempt ? problem : undefined, hints: hints || undefined };
       }
       problem = !ans ? 'the answer was not a JSON object with "reason" and "move"'
         : !said ? 'the answer had no "move"'
@@ -264,8 +272,9 @@ export function gameTable(root, game) {
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
     const questions = { move: { type: 'choice', instructions: game.question(m, seat), criteria: Object.fromEntries(legal.map((x) => [x, null])) } };
-    const stateText = `${p.rules}\n\n${p.state}`;
-    run.live = { seat, kind: 'decision', model, sent: sentFor(m, seat, 'decision'), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    const hints = hintsOf(cfgOf(who));
+    const stateText = `${withHints(p.rules, hints)}\n\n${p.state}`;
+    run.live = { seat, kind: 'decision', model, hints, sent: sentFor(m, seat, 'decision', hints), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog();
     const { resp } = await send('decision', { model, state: stateText, questions }, { signal, provider: id });
     if (!resp.ok) throw new Error(errorMessage(resp));
@@ -282,7 +291,7 @@ export function gameTable(root, game) {
     if (!Object.keys(byName).length && a.choice) byName[a.choice] = 1;
     const odds = legal.map((x) => [x, Number.isFinite(byName[x]) ? byName[x] : 0]).sort((x, y) => y[1] - x[1]);
     if (!(odds[0]?.[1] > 0)) return { problem: `The decision model named none of the open ${game.noun}s.`, raw };
-    return { move: odds[0][0], odds: odds.filter((x) => x[1] > 0).slice(0, 5), raw, model, usage };
+    return { move: odds[0][0], odds: odds.filter((x) => x[1] > 0).slice(0, 5), raw, model, usage, hints: hints || undefined };
   }
 
   /* ---- Turns ---- */
@@ -355,18 +364,19 @@ export function gameTable(root, game) {
     const scores = game.scores(m);
     const first = m.seats.findIndex((p) => p.kind !== 'person');
     const modelsOf = (i) => [...new Set(m.moves.filter((e) => e.seat === i && e.model).map((e) => e.model))];
+    const hintsUsed = (i) => { const h = [...new Set(m.moves.filter((e) => e.seat === i && e.hints).map((e) => e.hints))]; return h.length ? h : undefined; };
     const data = {
       format: 'llm-playground/game', version: 1, game: game.id, exported: new Date().toISOString(), started: m.started,
-      _about: 'A board game played on LLM PlayGround. "rules" is the system prompt the first model player got (each model got it with its own name). For each model move, "state" is the game state it was sent, "answer" its raw reply, "reason" its stated reason, and "reasoning" its reasoning text when the provider returned it. "board" draws the board at the end: + dots, --- and | lines, a player\'s initial in each box they took.',
+      _about: 'A board game played on LLM PlayGround. "rules" is the system prompt the first model player got (each model got it with its own name). For each model move, "state" is the game state it was sent, "answer" its raw reply, "reason" its stated reason, and "reasoning" its reasoning text when the provider returned it. "hints" are play hints that player\'s model alone got, after the rules; a player\'s "hints" lists every set it played with. "board" draws the board at the end: + dots, --- and | lines, a player\'s initial in each box they took.',
       provider: m.provider,
       options: m.options,
       result: next() < 0 ? game.result(m) : 'Not finished',
-      players: m.seats.map((p, i) => ({ name: p.name, plays: p.kind, models: p.kind === 'person' ? undefined : modelsOf(i), score: scores[i], cost: +(m.cost?.[i] || 0).toFixed(6) })),
+      players: m.seats.map((p, i) => ({ name: p.name, plays: p.kind, models: p.kind === 'person' ? undefined : modelsOf(i), hints: hintsUsed(i), score: scores[i], cost: +(m.cost?.[i] || 0).toFixed(6) })),
       rules: first >= 0 ? `${game.prompt({ ...m, moves: [] }, first).rules}${m.seats[first].kind === 'chat' ? `\n\n${game.answer}` : ''}` : undefined,
       moves: m.moves.map((e, i) => ({
         n: i + 1, by: m.seats[e.seat]?.name, plays: e.kind,
         ...(e.skipped ? { skipped: true, problem: e.problem } : { move: e.move, took: e.took?.length ? e.took : undefined }),
-        model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured, reasoningLevel: e.level, reasoningLevelRefused: e.levelRefused,
+        model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured, reasoningLevel: e.level, reasoningLevelRefused: e.levelRefused, hints: e.hints,
         seconds: e.ms ? +(e.ms / 1000).toFixed(1) : undefined, cost: e.usage?.cost, usage: e.usage,
         state: e.kind !== 'person' && !e.skipped ? game.prompt({ ...m, moves: m.moves.slice(0, i) }, e.seat).state : undefined,
         question: e.kind === 'decision' && !e.skipped ? game.question({ ...m, moves: m.moves.slice(0, i) }, e.seat) : undefined,
@@ -406,7 +416,8 @@ export function gameTable(root, game) {
   }
 
   /* ---- Drawing ---- */
-  const avatar = (name, color) => el('span', { class: 'gc-avatar gt-avatar', style: `background:${color}`, text: (name || '?')[0].toUpperCase() });
+  const hintsTag = (hints) => el('span', { class: 'tag', title: `Play hints this model got: ${hints}`, text: 'hints' });
+  const avatar =(name, color) => el('span', { class: 'gc-avatar gt-avatar', style: `background:${color}`, text: (name || '?')[0].toUpperCase() });
   const statusBox = el('div', { class: 'gt-status' });
   const boardBox = el('div', { class: 'gt-board' });
   const seatsBox = el('div', { class: 'gt-seats' });
@@ -491,8 +502,9 @@ export function gameTable(root, game) {
       const cfg = cfgOf(p);
       const model = p.kind === 'person' ? '' : modelOf(cfg, p.kind);
       const level = p.kind === 'chat' && cfg?.reasoning && cfg.reasoning !== 'default' && spec('chat', prov()).reasoningLevels ? ` · reasoning ${REASONING[cfg.reasoning].toLowerCase()}` : '';
-      const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}${level}`;
-      return el('div', { class: `gt-seat${m && i === seat ? ' turn' : ''}${run.current === i ? ' thinking' : ''}`, title: model || undefined },
+      const hints = p.kind === 'person' ? '' : hintsOf(cfg);
+      const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}${level}${hints ? ' · hints' : ''}`;
+      return el('div', { class: `gt-seat${m && i === seat ? ' turn' : ''}${run.current === i ? ' thinking' : ''}`, title: [model, hints && `Play hints: ${hints}`].filter(Boolean).join('\n') || undefined },
         avatar(p.name, p.color),
         el('div', { class: 'gt-seat-text' }, el('strong', { text: p.name }), el('div', { class: 'muted small ellip', text: what })),
         m ? el('div', { class: 'gt-score' }, String(scores[i] ?? 0), game.scoreLabel ? el('span', { class: 'muted small', text: ` ${game.scoreLabel(scores[i] ?? 0)}` }) : null) : null,
@@ -543,7 +555,7 @@ export function gameTable(root, game) {
       el('span', { class: 'gt-num muted small', text: String(m.moves.length + 1) }),
       avatar(who.name, who.color),
       el('div', { class: 'gt-entry-text' },
-        el('div', {}, el('strong', { text: who.name }), ' ', parts.move, ' ', parts.state),
+        el('div', {}, el('strong', { text: who.name }), ' ', parts.move, L.hints ? hintsTag(L.hints) : null, ' ', parts.state),
         el('div', { class: 'muted small', text: short(L.model) }),
         L.problem ? el('div', { class: 'small gt-warn', text: `Asked again: ${L.problem}.` }) : null,
         parts.reason, parts.reasoningBox, parts.answerBox,
@@ -576,7 +588,7 @@ export function gameTable(root, game) {
       const who = m.seats[e.seat] || { name: '?', color: '#888' };
       const meta = [e.model ? short(e.model) : '', e.usage?.cost ? money(e.usage.cost) : '', e.ms ? `${(e.ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
       // Rebuilt from the moves before this one: the same text the model was sent.
-      const sent = () => sentFor({ ...m, moves: m.moves.slice(0, i) }, e.seat, e.kind);
+      const sent = () => sentFor({ ...m, moves: m.moves.slice(0, i) }, e.seat, e.kind, e.hints);
       const details = el('details', { class: 'gt-more' }, el('summary', { text: 'Sent and answered' }));
       // Built when opened: the prompt is rebuilt from the moves before this one.
       details.addEventListener('toggle', () => {
@@ -594,6 +606,7 @@ export function gameTable(root, game) {
             e.kind === 'chat' && e.structured === false ? el('span', { class: 'tag', title: 'This model refused structured output, so it was asked for the JSON in words', text: 'no schema' }) : null,
             e.level ? el('span', { class: 'tag', title: 'The reasoning level this move was asked with', text: `reasoning ${REASONING[e.level]?.toLowerCase() || e.level}` }) : null,
             e.levelRefused ? el('span', { class: 'tag gt-tag-warn', title: `This model refused reasoning "${REASONING[e.levelRefused] || e.levelRefused}", so it was asked with its default`, text: 'reasoning refused' }) : null,
+            e.hints ? hintsTag(e.hints) : null,
             meta ? el('span', { class: 'muted small', text: ` ${meta}` }) : null),
           e.skipped && e.problem ? el('div', { class: 'muted small', text: e.problem }) : null,
           e.reason ? el('div', { class: 'gt-reason', text: e.reason }) : null,
@@ -629,9 +642,31 @@ export function gameTable(root, game) {
   /* ---- Players and settings ---- */
   const seatList = el('div', { class: 'gt-seat-list' });
   const providerNote = el('div', { class: 'small gt-warn', hidden: '' });
+  const hintsOpen = new Set(); // the players whose hints box is open, kept while the editor is redrawn
+  // A model player's play hints, under its row: folded, with the start of the hints in the summary.
+  function hintsBox(c) {
+    const ta = el('textarea', { rows: 3, maxlength: String(HINTS_MAX), 'aria-label': `${c.name}'s play hints`,
+      placeholder: game.hintExample ? `For example: ${game.hintExample}` : 'Advice for this player\'s model' });
+    ta.value = c.hints || '';
+    const peek = el('span', { class: 'muted' });
+    const showPeek = () => {
+      const h = hintsOf(c);
+      peek.textContent = h ? `: ${h.length > 70 ? `${h.slice(0, 70)}…` : h}` : ' (none)';
+    };
+    ta.addEventListener('input', () => { c.hints = ta.value; save(); showPeek(); });
+    ta.addEventListener('change', () => { c.hints = hintsOf({ hints: ta.value }); ta.value = c.hints; save(); showPeek(); render(); });
+    const box = el('details', { class: 'gt-hints small' },
+      el('summary', {}, 'Play hints', peek),
+      el('div', { class: 'muted', text: 'Advice only this player\'s model gets, after the rules, from its next move. The other players don\'t get it, and every move made with hints is marked and exported with them.' }),
+      ta);
+    box.open = hintsOpen.has(c.id);
+    box.addEventListener('toggle', () => { if (box.open) hintsOpen.add(c.id); else hintsOpen.delete(c.id); });
+    showPeek();
+    return box;
+  }
   function renderSeatEditor() {
     const decisionsOff = noDecisions();
-    seatList.replaceChildren(...s.seats.map((c, i) => {
+    seatList.replaceChildren(...s.seats.flatMap((c, i) => {
       const kind = el('select', { 'aria-label': `What plays ${c.name}` }, ...Object.entries(KINDS).map(([k, label]) => el('option', {
         value: k, selected: c.kind === k || undefined,
         disabled: (k === 'decision' && decisionsOff && c.kind !== 'decision') || undefined,
@@ -657,10 +692,11 @@ export function gameTable(root, game) {
           model = el('div', { class: 'gt-model-cell' }, model, sel);
         }
       }
-      return el('div', { class: 'gt-seat-edit' },
+      const row = el('div', { class: 'gt-seat-edit' },
         el('span', { class: 'muted small gt-num', text: String(i + 1) }), color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }),
         el('button', { type: 'button', class: 'icon-btn gt-remove', title: ongoing() ? 'End this game first (New game): it still needs this player' : `Remove ${c.name}`, 'aria-label': `Remove ${c.name}`, text: '×', disabled: s.seats.length <= game.seats.min || ongoing() || undefined,
           onclick: () => { if (ongoing()) return; s.seats.splice(i, 1); save(); renderSeatEditor(); render(); } }));
+      return c.kind === 'person' ? [row] : [row, hintsBox(c)];
     }), el('button', {
       type: 'button', class: 'secondary', text: '+ Add player', disabled: s.seats.length >= game.seats.max || undefined,
       onclick: () => {
@@ -688,11 +724,11 @@ export function gameTable(root, game) {
   const settingsLine = el('span', { class: 'gc-settings-line muted' });
   function updateSettingsLine() {
     const opts = (game.options || []).map((o) => o.values.find(([v]) => v === s.options[o.key])?.[1]).filter(Boolean);
-    settingsLine.textContent = [...s.seats.map((c) => `${c.name} (${c.kind === 'person' ? 'you' : short(modelOf(c, c.kind)) || 'no model'})`), ...opts].join(' · ');
+    settingsLine.textContent = [...s.seats.map((c) => `${c.name} (${c.kind === 'person' ? 'you' : `${short(modelOf(c, c.kind)) || 'no model'}${hintsOf(c) ? ' + hints' : ''}`})`), ...opts].join(' · ');
   }
   const settings = el('details', { class: 'gc-settings gt-settings' },
     el('summary', {}, el('strong', { text: '⚙ Players and settings' }), settingsLine),
-    el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. Changes apply from the next game, except a model, which can change at any time.' }),
+    el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. A model player can also get play hints, which only its own model is sent. Changes apply from the next game, except a model, its reasoning and its hints, which can change at any time.' }),
     providerNote,
     seatList,
     el('div', { class: 'grid3' },

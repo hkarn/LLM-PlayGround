@@ -261,6 +261,7 @@ export const DOTS_AND_BOXES = {
   normalize,
   prompt: (m, seat) => ({ rules: rules(m, seat), state: stateText(m, seat) }),
   answer: 'Answer with only a JSON object: {"reason": "…", "move": "…"}. Write "reason" first: a sentence or two on why you pick this line. "move" is the line, written exactly as in "open".',
+  hintExample: 'Before you pick a line, look for boxes with three sides drawn.',
   moveHint: 'The line you draw: one from "open".',
   retryHint: 'Pick "move" from "open".',
   question: (m, seat) => `Which line should ${m.seats[seat].name} draw now to win the game?`,

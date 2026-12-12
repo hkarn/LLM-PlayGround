@@ -39,13 +39,20 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - With no Person among the players, the models play each other and you watch.
 - Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
 - A game stays on the provider it started on. If you switch provider during a game, it carries on with that provider and its models, and a note in the settings says so; the next game uses the provider you switched to.
-- Changes to the players and the board apply from the next game. A player's model and reasoning can change at any time: the next turn uses them.
+- Changes to the players and the board apply from the next game. A player's model, reasoning and play hints can change at any time: the next turn uses them.
 
 **Reasoning**, for a chat model player: **Model default** sends nothing, so the model thinks as much as it usually does. **Off**, **Low**, **Medium** and **High** ask it to think less or more. More reasoning is slower and costs more (a long think is where most of a game's cost goes); less can play worse.
 
 - It works on OpenRouter, Requesty, LLM Gateway and Custom. On Anthropic it is greyed out: Anthropic's OpenAI-compatible endpoint ignores it.
 - Not every model takes every level. A model that refuses one is asked again with its default, and its move is marked **reasoning refused**. The page remembers this for that model and level.
 - A move made with a level is marked with it, such as **reasoning low**.
+
+**Play hints**, for any model player: open **Play hints** under the player and write advice for its model, such as "Before you pick a line, look for boxes with three sides drawn." Only that player's model gets it, after the rules, every turn. The other players don't.
+
+- The rules every model gets stay the same, with no advice on how to play, so a game compares models fairly. Hints are how you coach one model, try whether a hint helps, or give two players on the same model different advice.
+- A player with hints shows **hints** under its name below the board (hover over it to read them), and in the settings bar.
+- Every move made with hints is marked **hints**. Its **Sent** shows them, and **Export** keeps them with the move and the player.
+- Hints belong to the player, not the model: they stay when you change its model, or switch it between chat and decision.
 
 | Setting | What it does |
 | --- | --- |
@@ -66,7 +73,7 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
 - Under the board, each player's boxes, and what their model has cost in this game.
 - Before a game, the board shows empty in the size you picked.
-- **Export** saves the game as a JSON file (`dots-and-boxes-<date>-<time>.json`). It has the rules the models got, and every move: who made it, the line, and for a model the game state it was sent, its answer, its reason, its reasoning text, the time and the cost. The board is drawn in text at the end. Give it to a model to analyse a game, such as why a model kept giving boxes away. There is never a key in it.
+- **Export** saves the game as a JSON file (`dots-and-boxes-<date>-<time>.json`). It has the rules the models got, and every move: who made it, the line, and for a model the game state it was sent, its play hints if it had any, its answer, its reason, its reasoning text, the time and the cost. The board is drawn in text at the end. Give it to a model to analyse a game, such as why a model kept giving boxes away. There is never a key in it.
 
 ## The moves
 
@@ -75,13 +82,14 @@ The **Moves** list beside the board shows every move, newest first: who made it,
 - A model's **reason** for the move is shown under it.
 - **Reasoning** (folded) is the model's own reasoning text, when the model and provider return it.
 - A decision model's move shows its top choices with their percentages.
-- **Sent and answered** (folded) shows exactly what the model got (the rules and the game state) and what it answered.
+- **Sent and answered** (folded) shows exactly what the model got (the rules, its play hints if it had any, and the game state) and what it answered.
 - Hover over a move to mark its line on the board.
 
 Marks after a move:
 
 - **asked twice**: the first answer couldn't be played and the model was asked again. Hover over the mark for what was wrong.
 - **no schema**: the model refused structured output, so it was asked for its answer in words. The page remembers this per model and provider.
+- **hints**: the model got play hints with this move. Hover over the mark to read them.
 
 ## When a model's answer can't be played
 
@@ -100,8 +108,9 @@ A model gets the whole game every turn, in a new request with no chat history:
 - **How lines and boxes fit together:** each line is a side of the one or two boxes next to it. A line across is the bottom of the box above it and the top of the box below it (b2-c2 is the bottom of box b1 and the top of box b2). A line down is the right side of the box to its left and the left side of the box to its right.
 - **The board drawn as text:** + for dots, --- and | for the lines drawn, and in each box taken the letter of the player who took it, with a line saying whose letter is whose. Two players whose names start with the same letter get different letters (Ada A, Adam D); the board on the page uses the same letters.
 - **The game state as JSON:** its own name, the players in turn order with their boxes, every move so far (who drew which line, and which boxes it took), and the lines still open.
+- **Its play hints**, only if you wrote some for that player: after the rules, under "Play hints for you, from the person who set up this game".
 
-The drawing and the JSON describe the same board: the drawing shows its shape, the JSON the exact lines. Nothing tells a model which lines give a box away or which moves are good. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
+The drawing and the JSON describe the same board: the drawing shows its shape, the JSON the exact lines. Nothing in the rules tells a model which lines give a box away or which moves are good; only play hints you write do, and only for that player. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
 
 ## Good to know
 

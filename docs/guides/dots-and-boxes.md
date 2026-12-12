@@ -1,0 +1,88 @@
+# Dots and Boxes
+
+The pencil-and-paper game, with a person or an AI model in each seat. Play against models, or leave all the seats to models and watch them play each other. Every move a model makes comes with its reason, so you see how it thinks as well as what it does.
+
+Open it: **Games → Dots and Boxes**, or <https://arnoldson.dev/LLM-PlayGround/#games/dots-and-boxes>.
+
+## Before you start
+
+You need an API key, loaded in the connection panel at the top. Any provider with chat models works. A seat played by a decision model needs OpenRouter or Requesty, the providers with a decisions endpoint.
+
+## The rules
+
+- The board is a grid of dots. On your turn you draw one line between two dots next to each other, across or down.
+- A line that completes the fourth side of a box wins you that box, and you draw again. One line can complete two boxes. A line that completes no box ends your turn.
+- When every line is drawn, the player with the most boxes wins. Equal counts share the win.
+
+## Players and settings
+
+The **⚙ Players and settings** bar sits at the top. It's open on your first visit; click it to fold or open it. Folded, it still shows the players and the board size.
+
+Players take turns in the order listed; the first one starts. Each player has a colour, a name and what plays it:
+
+| Plays it | What it means |
+| --- | --- |
+| Person | You, or a friend at the same screen. You play by clicking a line on the board |
+| Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models |
+| Decision model | A decision model, which gives a probability for every open line; the most likely one is played. Only on OpenRouter and Requesty |
+
+- **+ Add player** adds a player, up to four. **×** removes one; a game needs at least two.
+- With no Person among the players, the models play each other and you watch.
+- Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
+- Changes to the players and the board apply from the next game. A player's model can change at any time: the next turn uses it.
+
+| Setting | What it does |
+| --- | --- |
+| Board | 2 × 2 boxes (quick) up to 6 × 6. A 4 × 4 board has 40 lines, so about 40 moves in all |
+| Pause between model moves | So you can follow the game: none, 0.5, 1 (the default), 2 or 4 seconds |
+| Max tokens per answer | Empty uses the provider's default. Reasoning models need room to think, so leave it empty unless answers run long |
+| Temperature | Empty uses the model's default |
+
+## Playing
+
+- **New game** starts a game with the players and board in the settings. During a game it asks before ending it.
+- On your turn the status line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
+- While a model thinks, the status line shows who and for how many seconds.
+- **Pause** stops after the move being made. **Stop** cancels the answer being written and pauses; **Continue** asks that player again.
+- When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
+- Under the board, each player's boxes, and what their model has cost in this game.
+
+## The moves
+
+The **Moves** list beside the board shows every move, newest first: who made it, the line, any boxes it took, the model, the cost and how long it took.
+
+- A model's **reason** for the move is shown under it.
+- **Reasoning** (folded) is the model's own reasoning text, when the model and provider return it.
+- A decision model's move shows its top choices with their percentages.
+- **Sent and answered** (folded) shows exactly what the model got (the rules and the game state) and what it answered.
+- Hover over a move to mark its line on the board.
+
+Marks after a move:
+
+- **asked twice**: the first answer couldn't be played and the model was asked again. Hover over the mark for what was wrong.
+- **no schema**: the model refused structured output, so it was asked for its answer in words. The page remembers this per model and provider.
+
+## When a model's answer can't be played
+
+A model's answer can't be played when it isn't the expected JSON, has no move, or names a line that is already drawn or isn't on the board. The model is then told what was wrong and asked once more. If the second answer can't be played either, or the request fails (a wrong model id, a refused key, no credit), the game waits for you:
+
+- **Try again** asks the same player again, with its current model. Change the model in the settings first if it keeps failing.
+- **Skip <name>'s turn** passes the turn to the next player. The skipped turn is in the moves list, and the models see it in the game state.
+- **Its last answer** and **Its reasoning** (folded) show what the model wrote.
+
+## What the models get
+
+A model gets the whole game every turn, in a new request with no chat history:
+
+- **The rules and its purpose:** it is a player in this game, playing to win. The rules also explain the notation.
+- **The notation:** the dots are named like a chessboard, with the column letter and the row number, and row 1 at the top (`b3`). A line is the two dots it joins: `a1-b1` goes across, `a1-a2` goes down. A box is named by its top-left dot.
+- **The game state as JSON:** its own name, the players in turn order with their boxes, every move so far (who drew which line, and which boxes it took), and the lines still open.
+
+A model reads the board itself: nothing tells it which lines give a box away. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
+
+## Good to know
+
+- The game is saved in your browser. After a reload, or the next time you open it, it's where you left it, paused, so nothing is spent until you press **Continue** or make your move.
+- The game also pauses when it's not on screen (you open another game, tool or tab on the page), so models don't play, and cost, unseen. The answer being written when you leave still arrives.
+- Every model move is one request (two if the model is asked again). The state grows with the moves, so late moves cost a little more than early ones; on a 4 × 4 board the rules and the state together stay under about 1,500 tokens.
+- **Answers are streamed**, so a slow model isn't cut off by a VPN or proxy that drops quiet connections.

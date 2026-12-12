@@ -10,6 +10,7 @@ Step-by-step guides for each tool and game:
 - [Animate the DreamGen Scene](guides/animate-dreamgen-scene.md): turn that picture into a short video clip.
 - [Video Generator](guides/video-generator.md): make short clips from your own prompts.
 - [AI Group Chat](guides/ai-group-chat.md): chat with several AI characters at once.
+- [Dots and Boxes](guides/dots-and-boxes.md): play the board game against models, or watch them play each other.
 - [API tester](guides/api-tester.md): the raw request tabs, the model list and the model filter.
 
 ## Reference

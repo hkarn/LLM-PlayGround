@@ -502,6 +502,10 @@ button.danger { color: var(--err); }
 .gt-seat-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .gt-seat-edit { display: grid; grid-template-columns: 18px 40px minmax(90px, 160px) minmax(120px, 170px) minmax(160px, 1fr) auto; gap: 8px; align-items: center; width: 100%; }
 .gt-seat-edit input[type=color] { width: 40px; height: 28px; padding: 0 2px; }
+/* A chat player's model and, beside it, its reasoning level. */
+.gt-model-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.gt-model-cell > :first-child { flex: 1 1 160px; min-width: 0; }
+.gt-model-cell > select { flex: 0 0 auto; }
 /* Narrow: number, colour, name and × on the first line; what plays and the model under the name. */
 @media (max-width: 640px) {
   .gt-seat-edit { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }

@@ -66,17 +66,24 @@ function rules(m, seat) {
     '- A dot is its column letter and row number, such as b3.',
     '- A line is the two dots it joins: "a1-b1" goes across, "a1-a2" goes down.',
     '- A box is named by its top-left dot: box a1 has the corners a1, b1, a2 and b2, so its sides are a1-b1, a2-b2, a1-a2 and b1-b2.',
+    '- Each line is a side of the one or two boxes next to it. A line across is the bottom side of the box above it and the top side of the box below it: b2-c2 is the bottom side of box b1 and the top side of box b2. A line down is the right side of the box to its left and the left side of the box to its right: b2-b3 is the right side of box a2 and the left side of box b2. A line on the edge of the board is a side of one box only.',
     '',
-    'Each turn you get the game state as JSON:',
-    '- "you": your name. It is your turn.',
+    'Each turn you get the board drawn as text, then the game state as JSON.',
+    '- In the drawing, + is a dot, --- a line across and | a line down; a space where a line could be is a line not drawn yet. A letter inside a box is the player who took it; the line under the drawing says which letter is whose. Column letters run along the top and row numbers down the left.',
+    '- In the JSON, "you" is your name. It is your turn.',
     '- "players": everyone in turn order, with the boxes each has.',
     '- "moves": every move so far, in order: who made it ("by"), the line drawn, and the boxes it completed ("took"). "skipped" means that player\'s turn was passed.',
     '- "open": the lines not drawn yet. Your move must be one of them.',
   ].join('\n');
 }
 
-// The state as the player sees it: JSON with the top-level keys and each player and move on a line
-// of its own, so it reads easily in "Sent and answered" and costs few tokens.
+// The state as the player sees it: the board drawn as text, then JSON with the top-level keys and
+// each player and move on a line of its own, so it reads easily in "Sent and answered" and costs
+// few tokens. The drawing gives a model the board's shape; the JSON gives it the exact lines.
+function stateText(m, seat) {
+  return `The board now:\n${boardText(m)}\n\nThe game state:\n${stateJson(m, seat)}`;
+}
+
 function stateJson(m, seat) {
   const n = m.options.size;
   const sc = scores(m);
@@ -128,10 +135,22 @@ function result(m) {
   return winners.length === 1 ? `${winners[0]} wins with ${boxes}.` : `${andList(winners)} share the win with ${boxes} each.`;
 }
 
-// The board in text, for the export: + dots, --- and | the lines drawn, and in each box the
-// initial of the player who took it.
+// A letter per player for the text board: the first letter of the name not taken by an earlier
+// player (Ada and Adam: A and D), or the player's number.
+function marks(m) {
+  const used = new Set();
+  return m.seats.map((p, i) => {
+    const mark = [...String(p.name || '').toUpperCase().replace(/[^A-Z]/g, '')].find((ch) => !used.has(ch)) || String(i + 1);
+    used.add(mark);
+    return mark;
+  });
+}
+
+// The board in text, for the models and the export: + dots, --- and | the lines drawn, in each box
+// the letter of the player who took it, and under it which letter is whose.
 function boardText(m) {
   const { g, drawn, owner } = derive(m);
+  const mk = marks(m);
   const n = g.n;
   const out = [`    ${Array.from({ length: n + 1 }, (_, c) => letter(c)).join('   ')}`];
   for (let r = 0; r <= n; r++) {
@@ -142,10 +161,11 @@ function boardText(m) {
     let mid = '    ';
     for (let c = 0; c <= n; c++) {
       mid += drawn.has(down(c, r)) ? '|' : ' ';
-      if (c < n) mid += owner.has(dot(c, r)) ? ` ${(m.seats[owner.get(dot(c, r))].name || '?')[0].toUpperCase()} ` : '   ';
+      if (c < n) mid += owner.has(dot(c, r)) ? ` ${mk[owner.get(dot(c, r))]} ` : '   ';
     }
     out.push(mid.trimEnd());
   }
+  out.push(`Boxes taken: ${m.seats.map((p, i) => `${mk[i]} = ${p.name}`).join(', ')}`);
   return out.join('\n');
 }
 
@@ -173,11 +193,12 @@ function board(m, { playable, color, onPlay, last }) {
   // An image while nothing on it can be clicked; on a person's turn a labelled group, since an image
   // role would hide the line buttons inside it from screen readers.
   const root = svg('svg', { class: 'dab-board', viewBox: `0 0 ${size} ${size}`, role: playable ? 'group' : 'img', 'aria-label': `Dots and Boxes board, ${drawn.size} of ${g.lines.length} lines drawn${playable ? '. Each line you can draw is a button.' : ''}` });
+  const mk = marks(m); // the same letters as the text board the models get (Ada A, Adam D)
   for (const b of g.boxes) {
     if (!owner.has(b.id)) continue;
     const p = m.seats[owner.get(b.id)];
     root.append(svg('rect', { x: x(b.c) + 3, y: y(b.r) + 3, width: CELL - 6, height: CELL - 6, rx: 4, fill: p.color, 'fill-opacity': 0.25 }),
-      svg('text', { x: x(b.c) + CELL / 2, y: y(b.r) + CELL / 2, class: 'dab-initial', fill: p.color }, (p.name || '?')[0].toUpperCase()));
+      svg('text', { x: x(b.c) + CELL / 2, y: y(b.r) + CELL / 2, class: 'dab-initial', fill: p.color }, mk[owner.get(b.id)]));
   }
   for (const l of g.lines) {
     if (drawn.has(l.id)) {
@@ -238,7 +259,7 @@ export const DOTS_AND_BOXES = {
   legal,
   play,
   normalize,
-  prompt: (m, seat) => ({ rules: rules(m, seat), state: stateJson(m, seat) }),
+  prompt: (m, seat) => ({ rules: rules(m, seat), state: stateText(m, seat) }),
   answer: 'Answer with only a JSON object: {"reason": "…", "move": "…"}. Write "reason" first: a sentence or two on why you pick this line. "move" is the line, written exactly as in "open".',
   moveHint: 'The line you draw: one from "open".',
   retryHint: 'Pick "move" from "open".',

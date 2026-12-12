@@ -31,7 +31,7 @@ Players take turns in the order listed; the first one starts. Each player has a 
 | Plays it | What it means |
 | --- | --- |
 | Person | You, or a friend at the same screen. You play by clicking a line on the board |
-| Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models |
+| Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models. Beside it, **Reasoning** sets how much the model thinks before it answers (see below) |
 | Decision model | A decision model, which gives a probability for every open line; the most likely one is played. Only on OpenRouter and Requesty |
 
 - **+ Add player** adds a model player, up to four. **×** removes one; a game needs at least two. During a game **×** is greyed out, since the game still needs every player: start a new game first.
@@ -39,7 +39,13 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - With no Person among the players, the models play each other and you watch.
 - Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
 - A game stays on the provider it started on. If you switch provider during a game, it carries on with that provider and its models, and a note in the settings says so; the next game uses the provider you switched to.
-- Changes to the players and the board apply from the next game. A player's model can change at any time: the next turn uses it.
+- Changes to the players and the board apply from the next game. A player's model and reasoning can change at any time: the next turn uses them.
+
+**Reasoning**, for a chat model player: **Model default** sends nothing, so the model thinks as much as it usually does. **Off**, **Low**, **Medium** and **High** ask it to think less or more. More reasoning is slower and costs more (a long think is where most of a game's cost goes); less can play worse.
+
+- It works on OpenRouter, Requesty, LLM Gateway and Custom. On Anthropic it is greyed out: Anthropic's OpenAI-compatible endpoint ignores it.
+- Not every model takes every level. A model that refuses one is asked again with its default, and its move is marked **reasoning refused**. The page remembers this for that model and level.
+- A move made with a level is marked with it, such as **reasoning low**.
 
 | Setting | What it does |
 | --- | --- |
@@ -91,9 +97,11 @@ A model gets the whole game every turn, in a new request with no chat history:
 
 - **The rules and its purpose:** it is a player in this game, playing to win. The rules also explain the notation.
 - **The notation:** the dots are named like a chessboard, with the column letter and the row number, and row 1 at the top (`b3`). A line is the two dots it joins: `a1-b1` goes across, `a1-a2` goes down. A box is named by its top-left dot.
+- **How lines and boxes fit together:** each line is a side of the one or two boxes next to it. A line across is the bottom of the box above it and the top of the box below it (b2-c2 is the bottom of box b1 and the top of box b2). A line down is the right side of the box to its left and the left side of the box to its right.
+- **The board drawn as text:** + for dots, --- and | for the lines drawn, and in each box taken the letter of the player who took it, with a line saying whose letter is whose. Two players whose names start with the same letter get different letters (Ada A, Adam D); the board on the page uses the same letters.
 - **The game state as JSON:** its own name, the players in turn order with their boxes, every move so far (who drew which line, and which boxes it took), and the lines still open.
 
-A model reads the board itself: nothing tells it which lines give a box away. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
+The drawing and the JSON describe the same board: the drawing shows its shape, the JSON the exact lines. Nothing tells a model which lines give a box away or which moves are good. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
 
 ## Good to know
 

@@ -5,6 +5,7 @@
     "attributionHeaders is false: HTTP-Referer and X-Title mean nothing to Anthropic and are one more thing its CORS could stop allowing.",
     "modelsPaths: GET /models answers {data: [{id, display_name, created_at, max_input_tokens, max_tokens, capabilities, ...}], has_more, first_id, last_id}; the default page is 20 models, so limit=1000 keeps the list whole. It has no prices. Every model is a chat model, so categorize needs nothing here.",
     "Anthropic's own compatibility notes (platform.claude.com/docs/en/api/openai-sdk): thinking is not returned, strict tool schemas are ignored, prompt caching and audio/file inputs are not supported, system and developer messages are merged into one, and most unsupported fields are ignored without an error.",
+    "endpoints.chat.reasoningLevels is false: the compatibility layer ignores reasoning_effort, and on Claude 5 models its thinking field has no effect either (thinking is on and adaptive; platform.claude.com/docs/en/api/openai-sdk, read 2026-12-12), so the games offer no reasoning setting here. It does accept response_format json_schema with strict: true, which the games use.",
     "A new API account may get a small starter credit (the amount is not published; check the console). Not tested here: a real chat completion through the page.",
     "guide is the text of the Welcome page's box: how hard the setup is (level 1-4 and ease), a summary, the steps, and what is good or to watch. Shown with the signup link."
   ],
@@ -26,6 +27,9 @@
     "anthropic-version": "2023-06-01"
   },
   "attributionHeaders": false,
+  "endpoints": {
+    "chat": { "reasoningLevels": false }
+  },
   "unsupported": [
     "decision",
     "embeddings",

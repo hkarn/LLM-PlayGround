@@ -1,7 +1,7 @@
 /* LLM PlayGround: UI component: the game table for board games (Dots and Boxes). Seats for a
    person or a model, the turn loop, asking a model for a move, the move log with each model's
    reason and reasoning, the cost per seat, and the game kept in this browser. */
-import { chatDelta, read, send } from '../adapter.js';
+import { chatDelta, read, send, spec } from '../adapter.js';
 import { errorMessage } from '../core/api.js';
 import { provider } from '../core/providers.js';
 import { state, store } from '../core/state.js';
@@ -36,6 +36,9 @@ import { infoBox } from './tool-layout.js';
 
 export const SEAT_COLORS = ['#7c5cd6', '#d6705c', '#3f9e7a', '#c79a1e', '#3a86c8', '#c2477f'];
 const KINDS = { person: 'Person', chat: 'Chat model', decision: 'Decision model' };
+// How much a chat model reasons, per player. The request fields for each level come from the
+// provider file (endpoints.chat.reasoningLevels; false where the provider can't set it).
+const REASONING = { default: 'Model default', none: 'Off', low: 'Low', medium: 'Medium', high: 'High' };
 const DELAYS = [[0, 'None'], [500, '0.5 s'], [1000, '1 s'], [2000, '2 s'], [4000, '4 s']];
 const REASONING_CHARS = 20000; // kept per move; longer reasoning is cut, to keep the saved game small
 
@@ -94,6 +97,7 @@ function defaults(game) {
     maxTokens: null,
     temperature: null,
     noSchema: {}, // `provider|model` → true: that model refused structured output
+    noReasoning: {}, // `provider|model|level` → true: that model refused that reasoning level
     match: null,
   };
 }
@@ -103,9 +107,10 @@ function load(game) {
   try {
     const x = JSON.parse(store.get(`game_${game.id}`) || 'null');
     if (x && Array.isArray(x.seats) && x.seats.length >= game.seats.min) {
-      const s = { ...d, ...x, options: { ...d.options, ...x.options }, noSchema: { ...x.noSchema } };
+      const s = { ...d, ...x, options: { ...d.options, ...x.options }, noSchema: { ...x.noSchema }, noReasoning: { ...x.noReasoning } };
       s.seats = s.seats.map((c, i) => ({ id: c.id || uid(), name: String(c.name || `Player ${i + 1}`), kind: KINDS[c.kind] ? c.kind : 'chat',
-        color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : SEAT_COLORS[i % SEAT_COLORS.length], chat: { ...c.chat }, decision: { ...c.decision } }));
+        color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : SEAT_COLORS[i % SEAT_COLORS.length], chat: { ...c.chat }, decision: { ...c.decision },
+        reasoning: REASONING[c.reasoning] ? c.reasoning : 'default' }));
       if (s.match && !(Array.isArray(s.match.moves) && Array.isArray(s.match.seats) && s.match.options)) s.match = null;
       return s;
     }
@@ -134,7 +139,7 @@ export function gameTable(root, game) {
   const sentFor = (m, seat, kind) => {
     const p = game.prompt(m, seat);
     return kind === 'decision'
-      ? `${p.rules}\n\nThe game state:\n${p.state}\n\n--- question ---\n${game.question(m, seat)}\nOptions: ${game.legal(m).join(', ')}`
+      ? `${p.rules}\n\n${p.state}\n\n--- question ---\n${game.question(m, seat)}\nOptions: ${game.legal(m).join(', ')}`
       : `${p.rules}\n\n${game.answer}\n\n--- state ---\n${p.state}`;
   };
 
@@ -168,22 +173,38 @@ export function gameTable(root, game) {
   // One chat request, streamed (a long think keeps the connection busy, so a VPN that drops silent
   // connections can't cut it), with structured output unless this model has refused it before.
   // onDelta({ text, reasoning }) gets each new piece of the answer while it streams in.
-  async function chat(model, messages, schema, signal, onDelta) {
+  // level: the player's reasoning level ('default' sends nothing). A refusal of the level (a 400 or
+  // 422 that names reasoning, effort or thinking) sends the request again without it, and the model
+  // is remembered for that level; a refusal of the schema the same way. Either is shown on the move.
+  async function chat(model, messages, schema, signal, onDelta, level = 'default') {
     const base = { model, messages, max_tokens: s.maxTokens || undefined, temperature: s.temperature ?? undefined };
     const id = prov();
     const key = `${id}|${model}`;
+    const levels = spec('chat', id).reasoningLevels;
     let structured = !s.noSchema[key];
+    let reasoning = level !== 'default' && levels?.[level] && !s.noReasoning[`${key}|${level}`] ? level : '';
+    let reasoningRefused = level !== 'default' && levels?.[level] && !reasoning ? level : '';
     const format = { response_format: { type: 'json_schema', json_schema: { name: 'move', strict: true, schema } } };
     const onEvent = onDelta ? (e) => { const d = chatDelta(e); if (d.text || d.reasoning) onDelta(d); } : undefined;
-    let { resp } = await send('chat', { ...base, extra: structured ? format : undefined }, { signal, stream: true, onEvent, provider: id });
-    if (structured && !resp.ok && refusedSchema(resp)) {
-      s.noSchema[key] = true;
-      structured = false;
-      ({ resp } = await send('chat', base, { signal, stream: true, onEvent, provider: id }));
+    let resp;
+    for (let tries = 0; tries < 3; tries++) {
+      const extra = { ...(structured ? format : {}), ...(reasoning ? levels[reasoning] : {}) };
+      ({ resp } = await send('chat', { ...base, extra: Object.keys(extra).length ? extra : undefined }, { signal, stream: true, onEvent, provider: id }));
+      if (resp.ok || ![400, 422].includes(resp.status)) break;
+      const said = JSON.stringify(resp.data || '');
+      if (reasoning && (/reasoning|effort|thinking/i.test(said) || (!structured && refusedSchema(resp)))) {
+        s.noReasoning[`${key}|${reasoning}`] = true;
+        reasoningRefused = reasoning;
+        reasoning = '';
+      } else if (structured && refusedSchema(resp)) {
+        s.noSchema[key] = true;
+        structured = false;
+      } else break;
     }
     if (!resp.ok) throw new Error(errorMessage(resp));
     const a = read('chat', resp, id);
-    return { text: a.text || '', reasoning: typeof a.reasoning === 'string' ? a.reasoning : '', model: a.model || model, usage: a.usage, structured };
+    return { text: a.text || '', reasoning: typeof a.reasoning === 'string' ? a.reasoning : '', model: a.model || model, usage: a.usage, structured,
+      level: reasoning || undefined, levelRefused: reasoningRefused || undefined };
   }
 
   // A chat model gets the rules (with what it is and that it plays to win) and the state, and
@@ -213,7 +234,7 @@ export function gameTable(root, game) {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLog(); }
-      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta);
+      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta, cfgOf(who)?.reasoning || 'default');
       usages.push(r.usage);
       addCost(seat, r.usage);
       const ans = parseAnswer(r.text);
@@ -221,7 +242,7 @@ export function gameTable(root, game) {
       const move = said ? game.normalize(said, m) : null;
       if (move && legal.includes(move)) {
         return { move, reason: typeof ans.reason === 'string' ? ans.reason.trim() : '', reasoning: r.reasoning.slice(0, REASONING_CHARS),
-          raw: r.text, model: r.model, usage: sumUsage(usages), structured: r.structured, retried: attempt ? problem : undefined };
+          raw: r.text, model: r.model, usage: sumUsage(usages), structured: r.structured, level: r.level, levelRefused: r.levelRefused, retried: attempt ? problem : undefined };
       }
       problem = !ans ? 'the answer was not a JSON object with "reason" and "move"'
         : !said ? 'the answer had no "move"'
@@ -243,7 +264,7 @@ export function gameTable(root, game) {
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
     const questions = { move: { type: 'choice', instructions: game.question(m, seat), criteria: Object.fromEntries(legal.map((x) => [x, null])) } };
-    const stateText = `${p.rules}\n\nThe game state:\n${p.state}`;
+    const stateText = `${p.rules}\n\n${p.state}`;
     run.live = { seat, kind: 'decision', model, sent: sentFor(m, seat, 'decision'), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog();
     const { resp } = await send('decision', { model, state: stateText, questions }, { signal, provider: id });
@@ -345,7 +366,7 @@ export function gameTable(root, game) {
       moves: m.moves.map((e, i) => ({
         n: i + 1, by: m.seats[e.seat]?.name, plays: e.kind,
         ...(e.skipped ? { skipped: true, problem: e.problem } : { move: e.move, took: e.took?.length ? e.took : undefined }),
-        model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured,
+        model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured, reasoningLevel: e.level, reasoningLevelRefused: e.levelRefused,
         seconds: e.ms ? +(e.ms / 1000).toFixed(1) : undefined, cost: e.usage?.cost, usage: e.usage,
         state: e.kind !== 'person' && !e.skipped ? game.prompt({ ...m, moves: m.moves.slice(0, i) }, e.seat).state : undefined,
         question: e.kind === 'decision' && !e.skipped ? game.question({ ...m, moves: m.moves.slice(0, i) }, e.seat) : undefined,
@@ -469,7 +490,8 @@ export function gameTable(root, game) {
     seatsBox.replaceChildren(...seats.map((p, i) => {
       const cfg = cfgOf(p);
       const model = p.kind === 'person' ? '' : modelOf(cfg, p.kind);
-      const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}`;
+      const level = p.kind === 'chat' && cfg?.reasoning && cfg.reasoning !== 'default' && spec('chat', prov()).reasoningLevels ? ` · reasoning ${REASONING[cfg.reasoning].toLowerCase()}` : '';
+      const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}${level}`;
       return el('div', { class: `gt-seat${m && i === seat ? ' turn' : ''}${run.current === i ? ' thinking' : ''}`, title: model || undefined },
         avatar(p.name, p.color),
         el('div', { class: 'gt-seat-text' }, el('strong', { text: p.name }), el('div', { class: 'muted small ellip', text: what })),
@@ -570,6 +592,8 @@ export function gameTable(root, game) {
           el('div', {}, el('strong', { text: who.name }), ' ', e.skipped ? el('span', { class: 'muted', text: 'turn skipped' }) : el('code', { text: game.describe(e) }),
             e.retried ? el('span', { class: 'tag gt-tag-warn', title: `First answer: ${e.retried}`, text: 'asked twice' }) : null,
             e.kind === 'chat' && e.structured === false ? el('span', { class: 'tag', title: 'This model refused structured output, so it was asked for the JSON in words', text: 'no schema' }) : null,
+            e.level ? el('span', { class: 'tag', title: 'The reasoning level this move was asked with', text: `reasoning ${REASONING[e.level]?.toLowerCase() || e.level}` }) : null,
+            e.levelRefused ? el('span', { class: 'tag gt-tag-warn', title: `This model refused reasoning "${REASONING[e.levelRefused] || e.levelRefused}", so it was asked with its default`, text: 'reasoning refused' }) : null,
             meta ? el('span', { class: 'muted small', text: ` ${meta}` }) : null),
           e.skipped && e.problem ? el('div', { class: 'muted small', text: e.problem }) : null,
           e.reason ? el('div', { class: 'gt-reason', text: e.reason }) : null,
@@ -623,6 +647,15 @@ export function gameTable(root, game) {
         const f = modelField({ value: modelOf(c, c.kind), placeholder: c.kind === 'decision' ? 'a decision model' : 'a chat model', 'aria-label': `${c.name}'s model` }, c.kind);
         f.input.addEventListener('change', () => { c[c.kind] = { ...c[c.kind], [prov()]: f.input.value.trim() }; if (run.note?.warn) run.note = null; save(); render(); });
         model = f.wrap;
+        // A chat model's reasoning level, where the provider can set one. Takes effect on its next move.
+        if (c.kind === 'chat') {
+          const levels = spec('chat', prov()).reasoningLevels;
+          const sel = el('select', { 'aria-label': `${c.name}'s reasoning`, disabled: !levels || undefined,
+            title: levels ? 'How much the model thinks before it answers: more is slower and costs more, less can play worse. Model default sends nothing.' : `${provider(prov())?.label} has no reasoning setting` },
+          ...Object.entries(REASONING).map(([k, label]) => el('option', { value: k, text: k === 'default' ? label : `Reasoning: ${label.toLowerCase()}`, selected: (levels ? c.reasoning || 'default' : 'default') === k || undefined })));
+          sel.addEventListener('change', () => { c.reasoning = sel.value; save(); render(); });
+          model = el('div', { class: 'gt-model-cell' }, model, sel);
+        }
       }
       return el('div', { class: 'gt-seat-edit' },
         el('span', { class: 'muted small gt-num', text: String(i + 1) }), color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }),

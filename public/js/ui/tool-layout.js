@@ -18,8 +18,13 @@ export function panelSection(title, ...children) {
 // A tool's "How it works" (and privacy) text, folded. It is open on the first visit to the tool and
 // then as the user last left it, so a returning user goes straight to the steps.
 export function aboutBox(id, ...children) {
+  return infoBox(id, 'How it works · Privacy', ...children);
+}
+
+// The same box with another title, such as a game's "How to play · Privacy".
+export function infoBox(id, title, ...children) {
   const key = `about_open_${id}`;
-  const summary = el('summary', { text: 'How it works · Privacy' });
+  const summary = el('summary', { text: title });
   const box = el('details', { class: 'tool-about', open: (store.get(key) ?? '1') === '1' || undefined },
     summary, el('div', { class: 'tool-about-body' }, ...children));
   // The first visit counts as seen: next time it starts folded unless the user opened it again.

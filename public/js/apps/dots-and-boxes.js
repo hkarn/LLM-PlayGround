@@ -1,4 +1,5 @@
 /* LLM PlayGround: Game: Dots and Boxes, with a person or a model in each seat (ui/game-table.js). */
+import { el } from '../ui/dom.js';
 import { gameTable } from '../ui/game-table.js';
 
 // The board: n × n boxes between (n + 1) × (n + 1) dots. Dots are named like a chessboard, column
@@ -175,11 +176,40 @@ function board(m, { playable, color, onPlay, last }) {
   return root;
 }
 
+// How to play, for someone who has never played it: the rules with a small picture each, a tip,
+// and how to play on this page. Shown in the "How to play" box above the game.
+function mini(lines, { taken = false } = {}) {
+  const P = [[15, 15], [65, 15], [15, 65], [65, 65]]; // top-left, top-right, bottom-left, bottom-right
+  const SIDES = { top: [0, 1], bottom: [2, 3], left: [0, 2], right: [1, 3] };
+  const root = svg('svg', { viewBox: '0 0 80 80', 'aria-hidden': 'true' });
+  if (taken) root.append(svg('rect', { x: 19, y: 19, width: 42, height: 42, rx: 3, class: 'dab-mini-box' }), svg('text', { x: 40, y: 40, class: 'dab-initial dab-mini-initial' }, 'Y'));
+  for (const [side, kind] of Object.entries(lines)) {
+    const [a, b] = SIDES[side];
+    root.append(svg('line', { x1: P[a][0], y1: P[a][1], x2: P[b][0], y2: P[b][1], class: kind === 'new' ? 'dab-line dab-mini-new' : 'dab-line' }));
+  }
+  for (const [x, y] of P) root.append(svg('circle', { cx: x, cy: y, r: 5, class: 'dab-dot' }));
+  return root;
+}
+
+function howTo() {
+  const step = (picture, text) => el('figure', {}, picture, el('figcaption', {}, text));
+  return [
+    el('p', { text: 'Dots and Boxes is an old pencil-and-paper game for two or more players. The models here play it too, and every move they make comes with their reason, so you can see how they think.' }),
+    el('div', { class: 'dab-howto' },
+      step(mini({ top: 'new' }), 'On your turn, draw one line between two dots next to each other, across or down.'),
+      step(mini({ top: 'old', left: 'old', right: 'old', bottom: 'new' }), 'Draw the fourth side of a box and the box is yours. Then you draw again.'),
+      step(mini({ top: 'old', left: 'old', right: 'old', bottom: 'old' }, { taken: true }), 'When every line is drawn, the game ends. The player with the most boxes wins.')),
+    el('p', {}, el('strong', { text: 'Tip: ' }), "try not to draw a box's third side, or the next player simply closes it. Late in the game every line gives something away; then give away as few boxes as you can."),
+    el('p', {}, el('strong', { text: 'On this page: ' }), 'when it is your turn, the lines you can draw show dotted in your colour. Click one to draw it. The models take their turns on their own, and their reasons show under Moves.'),
+  ];
+}
+
 export const DOTS_AND_BOXES = {
   id: 'dots-and-boxes',
   noun: 'line',
-  seats: { min: 2, max: 4, defaults: [{ name: 'Ada', kind: 'chat' }, { name: 'Bram', kind: 'chat' }, { name: 'Human', kind: 'person' }] },
-  options: [{ key: 'size', label: 'Board', title: 'Boxes across and down. A 4 × 4 board has 40 lines, so about 40 moves.', def: 4,
+  // A first game: you against one model, on a 3 × 3 board (24 lines), you first.
+  seats: { min: 2, max: 4, defaults: [{ name: 'Human', kind: 'person' }, { name: 'Ada', kind: 'chat' }] },
+  options: [{ key: 'size', label: 'Board', title: 'Boxes across and down. A 3 × 3 board has 24 lines, a 4 × 4 board 40.', def: 3,
     values: [[2, '2 × 2 boxes (quick)'], [3, '3 × 3 boxes'], [4, '4 × 4 boxes'], [5, '5 × 5 boxes'], [6, '6 × 6 boxes']] }],
   turn: (m) => derive(m).turn,
   legal,
@@ -193,6 +223,9 @@ export const DOTS_AND_BOXES = {
   scores,
   result,
   describe: (e) => `${e.move}${e.took?.length ? `, took ${andList(e.took)}` : ''}`,
+  again: (e) => (e.took?.length ? `took ${andList(e.took)}` : ''),
+  scoreLabel: (n) => (n === 1 ? 'box' : 'boxes'),
+  howTo,
   board,
 };
 

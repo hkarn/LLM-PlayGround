@@ -10,13 +10,21 @@ You need an API key, loaded in the connection panel at the top. Any provider wit
 
 ## The rules
 
+The **How to play · Privacy** box at the top of the game has the rules with a picture for each. It's open on your first visit and folded after; click it to read it again.
+
 - The board is a grid of dots. On your turn you draw one line between two dots next to each other, across or down.
 - A line that completes the fourth side of a box wins you that box, and you draw again. One line can complete two boxes. A line that completes no box ends your turn.
 - When every line is drawn, the player with the most boxes wins. Equal counts share the win.
 
+**Tip:** try not to draw a box's third side, or the next player simply closes it. Late in the game every line gives something away; then give away as few boxes as you can.
+
+## Your first game
+
+The game is ready to play when you open it: you (**Human**) against **Ada**, on a 3 × 3 board, and you move first. Ada starts on a cheap chat model we have tested, the first one on your key from the same list the tools use. The line above the board says who is playing; press **New game** to start.
+
 ## Players and settings
 
-The **⚙ Players and settings** bar sits at the top. It's open on your first visit; click it to fold or open it. Folded, it still shows the players and the board size.
+The **⚙ Players and settings** bar sits under How to play. It starts folded, showing the players and the board size; click it to open it.
 
 Players take turns in the order listed; the first one starts. Each player has a colour, a name and what plays it:
 
@@ -26,14 +34,15 @@ Players take turns in the order listed; the first one starts. Each player has a 
 | Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models |
 | Decision model | A decision model, which gives a probability for every open line; the most likely one is played. Only on OpenRouter and Requesty |
 
-- **+ Add player** adds a player, up to four. **×** removes one; a game needs at least two.
+- **+ Add player** adds a model player, up to four. **×** removes one; a game needs at least two.
+- A model player without a model on your provider gets a cheap tested chat model, a different one for each player where there are enough. Change it in its field like any other.
 - With no Person among the players, the models play each other and you watch.
 - Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
 - Changes to the players and the board apply from the next game. A player's model can change at any time: the next turn uses it.
 
 | Setting | What it does |
 | --- | --- |
-| Board | 2 × 2 boxes (quick) up to 6 × 6. A 4 × 4 board has 40 lines, so about 40 moves in all |
+| Board | 2 × 2 boxes (quick) up to 6 × 6. 3 × 3 to start: 24 lines, so about 24 moves in all; 4 × 4 has 40 |
 | Pause between model moves | So you can follow the game: none, 0.5, 1 (the default), 2 or 4 seconds |
 | Max tokens per answer | Empty uses the provider's default. Reasoning models need room to think, so leave it empty unless answers run long |
 | Temperature | Empty uses the model's default |
@@ -41,11 +50,14 @@ Players take turns in the order listed; the first one starts. Each player has a 
 ## Playing
 
 - **New game** starts a game with the players and board in the settings. During a game it asks before ending it.
-- On your turn the status line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
-- While a model thinks, the status line shows who and for how many seconds.
+- The buttons sit above the board, under the line that says whose turn it is.
+- On your turn that line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
+- When you close a box, the line says which one and that you go again.
+- While a model thinks, the line shows who and for how many seconds.
 - **Pause** stops after the move being made. **Stop** cancels the answer being written and pauses; **Continue** asks that player again.
 - When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
 - Under the board, each player's boxes, and what their model has cost in this game.
+- Before a game, the board shows empty in the size you picked.
 
 ## The moves
 

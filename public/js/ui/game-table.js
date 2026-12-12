@@ -8,7 +8,9 @@ import { state, store } from '../core/state.js';
 import { el } from './dom.js';
 import { rememberFold } from './fold.js';
 import { modelField } from './model-field.js';
+import { curatedOnKey } from './model-picker.js';
 import { wait } from './run-step.js';
+import { infoBox } from './tool-layout.js';
 
 // A game gives the table its rules; the table does everything around them. A game is an object:
 //   id            the app id: the link (#games/<id>) and the storage key (game_<id>)
@@ -25,6 +27,8 @@ import { wait } from './run-step.js';
 //   moveHint      the schema's description of "move"; retryHint: added when a model is asked again
 //   question(match, seat)     a decision model's question ("Which line should Ada draw now?")
 //   scores(match), result(match), describe(entry), board(match, { playable, color, onPlay, last })
+//   again(entry)  why a player moves again ('took b2'), or ''; scoreLabel(n): 'boxes'; howTo(): the
+//                 rules for people, shown in the How to play box (open on the first visit)
 // A match is plain JSON, kept in localStorage with the players and settings: { options, seats
 // (a copy, with the names used in this game), moves, cost (per seat), provider }. Each move entry has
 // the seat, the game's fields, and for a model its reason, reasoning, model, usage and raw answer.
@@ -110,6 +114,26 @@ export function gameTable(root, game) {
   const noDecisions = () => Boolean(provider()?.unsupported?.includes('decision'));
   const onScreen = () => root.isConnected && root.getClientRects().length > 0;
   const next = () => (s.match ? game.turn(s.match) : -1);
+
+  // A chat seat with no model on this provider gets one of the tested chat models on the key
+  // (providers/curated-models.json, cheapest first; drafts left out), a different one per seat
+  // where there are enough, so a first game can start at once. It shows in the seat like a model
+  // the user picked, and can be changed the same way.
+  function fillModels() {
+    const found = Object.entries(curatedOnKey('chat') || {}).filter(([, e]) => !e.draft).map(([id]) => id);
+    if (!found.length) return false;
+    let changed = false;
+    let k = 0;
+    for (const c of s.seats) {
+      if (c.kind !== 'chat') continue;
+      const id = found[k++ % found.length];
+      if (modelOf(c, 'chat')) continue;
+      c.chat = { ...c.chat, [state.provider]: id };
+      changed = true;
+    }
+    if (changed) save();
+    return changed;
+  }
 
   /* ---- Asking a model ---- */
   const addCost = (seat, usage) => {
@@ -311,12 +335,20 @@ export function gameTable(root, game) {
           } })),
         run.problem.raw ? el('details', {}, el('summary', { text: 'Its last answer' }), el('pre', { class: 'gt-pre', text: run.problem.raw })) : null,
         run.problem.reasoning ? el('details', {}, el('summary', { text: 'Its reasoning' }), el('pre', { class: 'gt-pre', text: run.problem.reasoning })) : null));
-    } else if (!m) parts.push(el('span', { class: 'muted', text: 'Set up the players under Players and settings, then press New game.' }));
-    else if (seat < 0) parts.push(el('strong', { text: game.result(m) }));
+    } else if (!m) {
+      const who = s.seats.map((c) => (c.kind === 'person' ? `${c.name} (you)` : `${c.name} (${short(modelOf(c, c.kind)) || 'no model yet'})`));
+      parts.push(el('span', {}, el('strong', { text: 'Ready to play: ' }), `${andList(who)}. Press `, el('strong', { text: 'New game' }), ' to start, or change the players under Players and settings.'));
+    } else if (seat < 0) parts.push(el('strong', { text: game.result(m) }), el('span', { class: 'muted', text: 'Press New game to play again.' }));
     else if (run.current >= 0) {
       const sec = Math.round((Date.now() - run.since) / 1000);
       parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }), ` is thinking… ${sec} s`));
-    } else if (who.kind === 'person') parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }), `'s turn: click a ${game.noun} on the board.`));
+    } else if (who.kind === 'person') {
+      // After a box, the same player goes again: say why.
+      const last = m.moves.at(-1);
+      const again = last && !last.skipped && last.seat === seat ? game.again?.(last) : '';
+      parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }),
+        again ? ` ${again} and goes again: click another dotted ${game.noun}.` : `'s turn: click one of the dotted ${game.noun}s on the board.`));
+    }
     else if (run.paused) parts.push(el('span', {}, 'Paused. ', el('strong', { text: who.name }), ' is next.'));
     else parts.push(el('span', {}, el('strong', { text: who.name }), ' is next.'));
     if (run.note) parts.push(el('div', { class: `small ${run.note.warn ? 'gt-warn' : 'muted'}`, text: run.note.text }));
@@ -327,7 +359,7 @@ export function gameTable(root, game) {
 
   function renderBoard() {
     const m = s.match;
-    if (!m) { boardBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'No game yet.' })); return; }
+    if (!m) { boardBox.replaceChildren(game.board({ options: { ...s.options }, seats: s.seats, moves: [] }, { playable: false })); return; }
     const seat = next();
     const playable = !run.busy && seat >= 0 && !run.problem && m.seats[seat].kind === 'person';
     const last = [...m.moves].reverse().find((e) => !e.skipped);
@@ -356,11 +388,11 @@ export function gameTable(root, game) {
     seatsBox.replaceChildren(...seats.map((p, i) => {
       const cfg = cfgOf(p);
       const model = p.kind === 'person' ? '' : modelOf(cfg, p.kind);
-      const what = p.kind === 'person' ? 'person' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}`;
+      const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}`;
       return el('div', { class: `gt-seat${m && i === seat ? ' turn' : ''}${run.current === i ? ' thinking' : ''}`, title: model || undefined },
         avatar(p.name, p.color),
         el('div', { class: 'gt-seat-text' }, el('strong', { text: p.name }), el('div', { class: 'muted small ellip', text: what })),
-        m ? el('div', { class: 'gt-score', text: String(scores[i] ?? 0) }) : null,
+        m ? el('div', { class: 'gt-score' }, String(scores[i] ?? 0), game.scoreLabel ? el('span', { class: 'muted small', text: ` ${game.scoreLabel(scores[i] ?? 0)}` }) : null) : null,
         m && m.cost?.[i] ? el('div', { class: 'muted small gt-cost', text: money(m.cost[i]) }) : null);
     }), total ? el('div', { class: 'muted small', text: `This game has cost ${money(total)}.` }) : '');
   }
@@ -369,7 +401,7 @@ export function gameTable(root, game) {
   // choices and what was sent and answered are folded under it. Hovering a move marks it on the board.
   function renderLog() {
     const m = s.match;
-    if (!m || !m.moves.length) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Moves, and each model\'s reason for them, show here.' })); return; }
+    if (!m || !m.moves.length) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Every move shows here. A model\'s move comes with its reason, so you can follow how it thinks.' })); return; }
     const items = m.moves.map((e, i) => {
       const who = m.seats[e.seat] || { name: '?', color: '#888' };
       const meta = [e.model ? short(e.model) : '', e.usage?.cost ? money(e.usage.cost) : '', e.ms ? `${(e.ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
@@ -422,7 +454,7 @@ export function gameTable(root, game) {
         disabled: (k === 'decision' && decisionsOff && c.kind !== 'decision') || undefined,
         text: k === 'decision' && decisionsOff ? `${label} (not on this provider)` : label,
       })));
-      kind.addEventListener('change', () => { c.kind = kind.value; if (run.note?.warn) run.note = null; save(); renderSeatEditor(); render(); });
+      kind.addEventListener('change', () => { c.kind = kind.value; if (run.note?.warn) run.note = null; fillModels(); save(); renderSeatEditor(); render(); });
       const name = el('input', { value: c.name, 'aria-label': 'Name', placeholder: 'Name' });
       name.addEventListener('change', () => { c.name = name.value.trim() || c.name; name.value = c.name; save(); render(); });
       const color = el('input', { type: 'color', value: c.color, 'aria-label': `${c.name}'s colour` });
@@ -442,7 +474,7 @@ export function gameTable(root, game) {
       onclick: () => {
         const last = s.seats.at(-1);
         s.seats.push({ id: uid(), name: `Player ${s.seats.length + 1}`, kind: 'chat', color: SEAT_COLORS.find((x) => !s.seats.some((c) => c.color === x)) || SEAT_COLORS[0], chat: { ...last?.chat }, decision: { ...last?.decision } });
-        save(); renderSeatEditor(); render();
+        fillModels(); save(); renderSeatEditor(); render();
       },
     }));
   }
@@ -464,27 +496,30 @@ export function gameTable(root, game) {
   const settingsLine = el('span', { class: 'gc-settings-line muted' });
   function updateSettingsLine() {
     const opts = (game.options || []).map((o) => o.values.find(([v]) => v === s.options[o.key])?.[1]).filter(Boolean);
-    settingsLine.textContent = [...s.seats.map((c) => `${c.name} (${c.kind === 'person' ? 'person' : short(modelOf(c, c.kind)) || 'no model'})`), ...opts].join(' · ');
+    settingsLine.textContent = [...s.seats.map((c) => `${c.name} (${c.kind === 'person' ? 'you' : short(modelOf(c, c.kind)) || 'no model'})`), ...opts].join(' · ');
   }
   const settings = el('details', { class: 'gc-settings gt-settings' },
     el('summary', {}, el('strong', { text: '⚙ Players and settings' }), settingsLine),
-    el('div', { class: 'muted small', text: `Players take turns in this order. A player is a person (you, or friends at the same screen) or a model; with no person, the models play each other and you watch. Changes to the players and the board apply from the next game; a player's model can change at any time.` }),
+    el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. Changes apply from the next game, except a model, which can change at any time.' }),
     seatList,
     el('div', { class: 'grid3' },
       ...optionFields,
       field('Pause between model moves', delaySel, 'So you can follow the game'),
       field('Max tokens per answer', numberField('maxTokens', { min: 1, placeholder: 'provider default' }), 'Empty: the provider\'s default. Reasoning models need room to think.'),
       field('Temperature', numberField('temperature', { min: 0, max: 2, step: 0.1, placeholder: 'default' }), 'Empty: the model\'s default')));
-  rememberFold(settings, `game_${game.id}_settings`, true);
+  rememberFold(settings, `game_${game.id}_settings`, false);
 
   // The provider may change while the game is open: show that provider's models.
-  document.getElementById('provider')?.addEventListener('change', () => { renderSeatEditor(); render(); });
+  document.getElementById('provider')?.addEventListener('change', () => { fillModels(); renderSeatEditor(); render(); });
+  document.addEventListener('models-changed', () => { if (fillModels()) { renderSeatEditor(); render(); } });
 
   root.append(el('div', { class: 'game-table' },
+    game.howTo ? infoBox(`game_${game.id}`, 'How to play · Privacy', ...game.howTo(), el('p', { class: 'muted small', text: 'Privacy: the game runs in your browser and is kept there. Nothing is sent anywhere except the models\' turns, which go with your key to your provider.' })) : null,
     settings,
     el('div', { class: 'gt-play' },
-      el('div', { class: 'gt-main' }, statusBox, boardBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, newBtn), seatsBox),
+      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, newBtn), boardBox, seatsBox),
       el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), logBox))));
+  fillModels();
   renderSeatEditor();
   render();
 }

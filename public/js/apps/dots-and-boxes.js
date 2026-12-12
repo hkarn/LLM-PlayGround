@@ -60,6 +60,8 @@ function rules(m, seat) {
     `- The players take turns in this order: ${names.join(', ')}.`,
     '- On your turn you draw one line between two dots next to each other, across or down (never diagonally), where no line is drawn yet.',
     '- If your line completes the fourth side of a box, the box is yours and you draw another line. One line can complete two boxes at once. A line that completes no box ends your turn.',
+    // Some models took drawn lines for a player's own, or played to "control" part of the board.
+    '- Lines belong to no one. A box goes to the player who draws its fourth side, whoever drew the other three, and drawing lines in one part of the board gives you no claim to it. Only boxes score.',
     '- When every line is drawn, the game ends. The player with the most boxes wins; equal counts share the win.',
     '',
     'Notation',

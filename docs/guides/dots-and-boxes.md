@@ -95,7 +95,7 @@ A model's answer can't be played when it isn't the expected JSON, has no move, o
 
 A model gets the whole game every turn, in a new request with no chat history:
 
-- **The rules and its purpose:** it is a player in this game, playing to win. The rules also explain the notation.
+- **The rules and its purpose:** it is a player in this game, playing to win. The rules also explain the notation. They say that lines belong to no one: a box goes to whoever draws its fourth side, and drawing lines in one part of the board gives no claim to it. Some models thought the lines they drew were their own.
 - **The notation:** the dots are named like a chessboard, with the column letter and the row number, and row 1 at the top (`b3`). A line is the two dots it joins: `a1-b1` goes across, `a1-a2` goes down. A box is named by its top-left dot.
 - **How lines and boxes fit together:** each line is a side of the one or two boxes next to it. A line across is the bottom of the box above it and the top of the box below it (b2-c2 is the bottom of box b1 and the top of box b2). A line down is the right side of the box to its left and the left side of the box to its right.
 - **The board drawn as text:** + for dots, --- and | for the lines drawn, and in each box taken the letter of the player who took it, with a line saying whose letter is whose. Two players whose names start with the same letter get different letters (Ada A, Adam D); the board on the page uses the same letters.

@@ -250,8 +250,9 @@ export async function loadModels({ recheck = false } = {}) {
     return;
   }
   btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
   status.textContent = 'Loading models…';
-  const entry = await loadProviderModels(id, { recheck });
+  const entry = await loadProviderModels(id, { recheck }).finally(() => btn.removeAttribute('aria-busy'));
   if (id !== state.provider) return; // switched provider while loading
   btn.disabled = !keyReady();
   if (entry.raw !== undefined) $('#models-raw').textContent = JSON.stringify(entry.raw, null, 2);

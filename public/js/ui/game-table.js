@@ -662,7 +662,11 @@ export function gameTable(root, game) {
         el('button', { type: 'button', class: 'icon-btn gt-remove', title: ongoing() ? 'End this game first (New game): it still needs this player' : `Remove ${c.name}`, 'aria-label': `Remove ${c.name}`, text: '×', disabled: s.seats.length <= game.seats.min || ongoing() || undefined,
           onclick: () => { if (ongoing()) return; s.seats.splice(i, 1); save(); renderSeatEditor(); render(); } }));
     }), el('button', {
-      type: 'button', class: 'secondary', text: '+ Add player', disabled: s.seats.length >= game.seats.max || undefined,
+      type: 'button', class: 'secondary', disabled: s.seats.length >= game.seats.max || undefined,
+      // At the most players the game takes, the button says so instead of just greying out.
+      ...(s.seats.length >= game.seats.max
+        ? { text: `${game.seats.max} players at most`, title: `This game takes ${game.seats.max} players at most. Remove one (×) to add another.` }
+        : { text: '+ Add player' }),
       onclick: () => {
         const last = s.seats.at(-1);
         s.seats.push({ id: uid(), name: `Player ${s.seats.length + 1}`, kind: 'chat', color: SEAT_COLORS.find((x) => !s.seats.some((c) => c.color === x)) || SEAT_COLORS[0], chat: { ...last?.chat }, decision: { ...last?.decision } });

@@ -235,7 +235,9 @@ button.primary, .key-form button {
 button.primary { align-self: flex-start; padding: 8px 20px; }
 button.secondary { background: var(--surface); }
 button.icon { padding: 4px 8px; background: none; }
-button:disabled { opacity: .6; cursor: progress; }
+/* A disabled button is unavailable; only one whose request is running (aria-busy) shows the busy cursor. */
+button:disabled { opacity: .6; cursor: not-allowed; }
+button[aria-busy="true"] { cursor: progress; }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row[hidden] { display: none; }

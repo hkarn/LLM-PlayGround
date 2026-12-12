@@ -60,6 +60,10 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - The buttons sit above the board, under the line that says whose turn it is.
 - On your turn that line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
 - When you close a box, the line says which one and that you go again.
+- **Undo** takes back your last move, for a misclick, and it is your turn again.
+  - If a model is already thinking about its answer, that answer is cancelled. The provider may still charge for the part it wrote.
+  - If models have moved since, their moves are taken back too, after a question saying how many. What they cost stays in the game's total.
+  - Press it again to go back one more of your moves. With several people playing, it takes back the last move any of them made.
 - While a model thinks, its move shows at once at the top of **Moves**, with what it was sent (**Sent**). Its reasoning, its answer and its reason fill in as they arrive.
 - The line above the board says what the model is doing: waiting for the model to start, reasoning, or writing its answer, with the seconds so far. If nothing new arrives for 15 seconds, it adds "nothing new for … s", so a stuck model looks different from a thinking one. **Stop** ends the wait.
 - **Pause** stops after the move being made. **Stop** cancels the answer being written and pauses; **Continue** asks that player again.

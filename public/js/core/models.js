@@ -240,6 +240,10 @@ export function refreshConnections() {
   return Promise.allSettled(others.map(([id]) => loadProviderModels(id)));
 }
 
+// The load that owns the Load models button's busy state: the newest one. Switching provider starts a
+// new load while the old one may still run, and only the newest may clear the busy state.
+let busyLoad = null;
+
 // The selected provider: loads its list and writes the status line.
 export async function loadModels({ recheck = false } = {}) {
   const status = $('#models-status');
@@ -250,8 +254,11 @@ export async function loadModels({ recheck = false } = {}) {
     return;
   }
   btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  const load = {};
+  busyLoad = load;
   status.textContent = 'Loading models…';
-  const entry = await loadProviderModels(id, { recheck });
+  const entry = await loadProviderModels(id, { recheck }).finally(() => { if (busyLoad === load) btn.removeAttribute('aria-busy'); });
   if (id !== state.provider) return; // switched provider while loading
   btn.disabled = !keyReady();
   if (entry.raw !== undefined) $('#models-raw').textContent = JSON.stringify(entry.raw, null, 2);

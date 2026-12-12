@@ -235,7 +235,9 @@ button.primary, .key-form button {
 button.primary { align-self: flex-start; padding: 8px 20px; }
 button.secondary { background: var(--surface); }
 button.icon { padding: 4px 8px; background: none; }
-button:disabled { opacity: .6; cursor: progress; }
+/* A disabled button is unavailable; only one whose request is running (aria-busy) shows the busy cursor. */
+button:disabled { opacity: .6; cursor: not-allowed; }
+button[aria-busy="true"] { cursor: progress; }
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .row[hidden] { display: none; }
@@ -506,6 +508,11 @@ button.danger { color: var(--err); }
 .gt-model-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .gt-model-cell > :first-child { flex: 1 1 160px; min-width: 0; }
 .gt-model-cell > select { flex: 0 0 auto; }
+/* A model player's play hints, folded under its row, lined up with the name. */
+.gt-hints { width: 100%; box-sizing: border-box; padding-left: 74px; margin-top: -2px; }
+.gc-settings .gt-hints summary { display: list-item; padding: 0; border: none; border-radius: 0; background: none; color: var(--muted); font-weight: 400; font-size: inherit; }
+.gt-hints > div { margin: 4px 0; }
+.gt-hints textarea { display: block; width: 100%; box-sizing: border-box; }
 /* Narrow: number, colour, name and × on the first line; what plays and the model under the name. */
 @media (max-width: 640px) {
   .gt-seat-edit { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }

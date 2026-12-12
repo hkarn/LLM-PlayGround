@@ -74,6 +74,11 @@ function rules(m, seat) {
     '- "players": everyone in turn order, with the boxes each has.',
     '- "moves": every move so far, in order: who made it ("by"), the line drawn, and the boxes it completed ("took"). "skipped" means that player\'s turn was passed.',
     '- "open": the lines not drawn yet. Your move must be one of them.',
+    '',
+    // Weaker models were so set on not drawing a third side that they left boxes they could close.
+    'Your turn',
+    '- First find every box that has three sides drawn. Its open fourth side completes it: the box is yours and you draw again. Taking a box never ends your turn, so it gives nothing away by itself.',
+    '- Your turn ends only with a line that completes no box. That last line is the one that can leave a box open for the next player.',
   ].join('\n');
 }
 
@@ -260,7 +265,8 @@ export const DOTS_AND_BOXES = {
   play,
   normalize,
   prompt: (m, seat) => ({ rules: rules(m, seat), state: stateText(m, seat) }),
-  answer: 'Answer with only a JSON object: {"reason": "…", "move": "…"}. Write "reason" first: a sentence or two on why you pick this line. "move" is the line, written exactly as in "open".',
+  answer: 'Answer with only a JSON object: {"reason": "…", "move": "…"}. Write "reason" first: start with the boxes you can complete now (or "none"), then a sentence or two on why you pick this line. "move" is the line, written exactly as in "open".',
+  reasonHint: 'The boxes you can complete now (or "none"), then why you draw this line, in a sentence or two.',
   moveHint: 'The line you draw: one from "open".',
   retryHint: 'Pick "move" from "open".',
   question: (m, seat) => `Which line should ${m.seats[seat].name} draw now to win the game?`,

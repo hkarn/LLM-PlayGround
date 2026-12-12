@@ -100,8 +100,9 @@ A model gets the whole game every turn, in a new request with no chat history:
 - **How lines and boxes fit together:** each line is a side of the one or two boxes next to it. A line across is the bottom of the box above it and the top of the box below it (b2-c2 is the bottom of box b1 and the top of box b2). A line down is the right side of the box to its left and the left side of the box to its right.
 - **The board drawn as text:** + for dots, --- and | for the lines drawn, and in each box taken the letter of the player who took it, with a line saying whose letter is whose. Two players whose names start with the same letter get different letters (Ada A, Adam D); the board on the page uses the same letters.
 - **The game state as JSON:** its own name, the players in turn order with their boxes, every move so far (who drew which line, and which boxes it took), and the lines still open.
+- **Its turn:** first find every box with three sides drawn, since closing one gives a box and another line and never ends the turn; only the line that closes no box ends it, and that is the line that can leave a box open for the next player. Weaker models were so careful not to draw a box's third side that they forgot to close the boxes they could.
 
-The drawing and the JSON describe the same board: the drawing shows its shape, the JSON the exact lines. Nothing tells a model which lines give a box away or which moves are good. A chat model answers with a JSON object, its reason first and then its move. Where the model supports structured output, a schema holds it to that format and to the open lines.
+The drawing and the JSON describe the same board: the drawing shows its shape, the JSON the exact lines. Beyond the turn above, nothing tells a model which lines give a box away or which moves are good. A chat model answers with a JSON object, its reason first and then its move. The reason starts with the boxes it can complete now, or "none". Where the model supports structured output, a schema holds it to that format and to the open lines.
 
 ## Good to know
 

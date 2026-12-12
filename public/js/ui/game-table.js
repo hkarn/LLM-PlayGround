@@ -24,7 +24,8 @@ import { infoBox } from './tool-layout.js';
 //   prompt(match, seat)       { rules, state }: what the model is (a player out to win), the rules
 //                             and the notation, and the game state (JSON) as that seat sees it
 //   answer        how to answer, added after the rules for a chat model
-//   moveHint      the schema's description of "move"; retryHint: added when a model is asked again
+//   moveHint      the schema's description of "move"; reasonHint (optional): of "reason"
+//   retryHint     added when a model is asked again
 //   question(match, seat)     a decision model's question ("Which line should Ada draw now?")
 //   scores(match), result(match), describe(entry), board(match, { playable, color, onPlay, last })
 //   again(entry)  why a player moves again ('took b2'), or ''; scoreLabel(n): 'boxes'; howTo(): the
@@ -74,10 +75,10 @@ export function partialField(text, key) {
 
 // The answer a chat model must give: the reason first, so a model that doesn't think before it
 // answers reasons before it commits to a move, then the move, one of the legal ones.
-const answerSchema = (legal, moveHint) => ({
+const answerSchema = (legal, moveHint, reasonHint = 'Why you make this move, in a sentence or two.') => ({
   type: 'object',
   properties: {
-    reason: { type: 'string', description: 'Why you make this move, in a sentence or two.' },
+    reason: { type: 'string', description: reasonHint },
     move: { type: 'string', enum: legal, description: moveHint },
   },
   required: ['reason', 'move'],
@@ -234,7 +235,7 @@ export function gameTable(root, game) {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLog(); }
-      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta, cfgOf(who)?.reasoning || 'default');
+      r = await chat(model, messages, answerSchema(legal, game.moveHint, game.reasonHint), signal, onDelta, cfgOf(who)?.reasoning || 'default');
       usages.push(r.usage);
       addCost(seat, r.usage);
       const ans = parseAnswer(r.text);

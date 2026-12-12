@@ -34,10 +34,11 @@ Players take turns in the order listed; the first one starts. Each player has a 
 | Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models |
 | Decision model | A decision model, which gives a probability for every open line; the most likely one is played. Only on OpenRouter and Requesty |
 
-- **+ Add player** adds a model player, up to four. **×** removes one; a game needs at least two.
+- **+ Add player** adds a model player, up to four. **×** removes one; a game needs at least two. During a game **×** is greyed out, since the game still needs every player: start a new game first.
 - A model player without a model on your provider gets a cheap tested chat model, a different one for each player where there are enough. Change it in its field like any other.
 - With no Person among the players, the models play each other and you watch.
 - Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
+- A game stays on the provider it started on. If you switch provider during a game, it carries on with that provider and its models, and a note in the settings says so; the next game uses the provider you switched to.
 - Changes to the players and the board apply from the next game. A player's model can change at any time: the next turn uses it.
 
 | Setting | What it does |

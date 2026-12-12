@@ -120,10 +120,23 @@ export function gameTable(root, game) {
   // problem: a model turn that failed; the game waits for Try again or Skip.
   const run = { busy: false, paused: true, step: false, abort: null, current: -1, since: 0, problem: null, note: null };
   const cfgOf = (seat) => s.seats.find((c) => c.id === seat.id);
-  const modelOf = (cfg, kind) => (cfg?.[kind]?.[state.provider] || '').trim();
-  const noDecisions = () => Boolean(provider()?.unsupported?.includes('decision'));
   const onScreen = () => root.isConnected && root.getClientRects().length > 0;
   const next = () => (s.match ? game.turn(s.match) : -1);
+  // A game stays on the provider it started on, like a video job: its requests, models and
+  // structured-output memory are that provider's even if the page switches provider meanwhile.
+  // Between games (none, or the last one over) it is the selected provider.
+  const ongoing = () => Boolean(s.match) && next() >= 0;
+  const prov = () => (ongoing() && s.match.provider) || state.provider;
+  const modelOf = (cfg, kind, id = prov()) => (cfg?.[kind]?.[id] || '').trim();
+  const noDecisions = (id = prov()) => Boolean(provider(id)?.unsupported?.includes('decision'));
+  // What a model was sent for a move, as shown under it: the rules and the state, and for a decision
+  // model its question and the options (the open moves).
+  const sentFor = (m, seat, kind) => {
+    const p = game.prompt(m, seat);
+    return kind === 'decision'
+      ? `${p.rules}\n\nThe game state:\n${p.state}\n\n--- question ---\n${game.question(m, seat)}\nOptions: ${game.legal(m).join(', ')}`
+      : `${p.rules}\n\n${game.answer}\n\n--- state ---\n${p.state}`;
+  };
 
   // A chat seat with no model on this provider gets one of the tested chat models on the key
   // (providers/curated-models.json, cheapest first; drafts left out), a different one per seat
@@ -137,7 +150,7 @@ export function gameTable(root, game) {
     for (const c of s.seats) {
       if (c.kind !== 'chat') continue;
       const id = found[k++ % found.length];
-      if (modelOf(c, 'chat')) continue;
+      if (modelOf(c, 'chat', state.provider)) continue;
       c.chat = { ...c.chat, [state.provider]: id };
       changed = true;
     }
@@ -157,18 +170,19 @@ export function gameTable(root, game) {
   // onDelta({ text, reasoning }) gets each new piece of the answer while it streams in.
   async function chat(model, messages, schema, signal, onDelta) {
     const base = { model, messages, max_tokens: s.maxTokens || undefined, temperature: s.temperature ?? undefined };
-    const key = `${state.provider}|${model}`;
+    const id = prov();
+    const key = `${id}|${model}`;
     let structured = !s.noSchema[key];
     const format = { response_format: { type: 'json_schema', json_schema: { name: 'move', strict: true, schema } } };
     const onEvent = onDelta ? (e) => { const d = chatDelta(e); if (d.text || d.reasoning) onDelta(d); } : undefined;
-    let { resp } = await send('chat', { ...base, extra: structured ? format : undefined }, { signal, stream: true, onEvent });
+    let { resp } = await send('chat', { ...base, extra: structured ? format : undefined }, { signal, stream: true, onEvent, provider: id });
     if (structured && !resp.ok && refusedSchema(resp)) {
       s.noSchema[key] = true;
       structured = false;
-      ({ resp } = await send('chat', base, { signal, stream: true, onEvent }));
+      ({ resp } = await send('chat', base, { signal, stream: true, onEvent, provider: id }));
     }
     if (!resp.ok) throw new Error(errorMessage(resp));
-    const a = read('chat', resp);
+    const a = read('chat', resp, id);
     return { text: a.text || '', reasoning: typeof a.reasoning === 'string' ? a.reasoning : '', model: a.model || model, usage: a.usage, structured };
   }
 
@@ -186,7 +200,7 @@ export function gameTable(root, game) {
     let problem = '';
     let r = null;
     // The move shows in the list at once, with what was sent; the answer fills in as it streams.
-    run.live = { seat, kind: 'chat', model, sent: `${messages[0].content}\n\n--- state ---\n${p.state}`, text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    run.live = { seat, kind: 'chat', model, sent: sentFor(m, seat, 'chat'), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog(); renderStatus();
     const onDelta = (d) => {
       const L = run.live;
@@ -222,18 +236,19 @@ export function gameTable(root, game) {
   // legal moves; it answers with a probability per move, and the most likely one is played.
   async function askDecision(m, seat, signal) {
     const who = m.seats[seat];
-    if (noDecisions()) throw new Error(`${provider()?.label || 'This provider'} has no decisions endpoint. Give ${who.name} a chat model, or switch provider.`);
+    const id = prov();
+    if (noDecisions(id)) throw new Error(`${provider(id)?.label || 'This provider'} has no decisions endpoint. Give ${who.name} a chat model in a new game.`);
     const model = modelOf(cfgOf(who), 'decision');
     if (!model) throw new Error(`${who.name} has no decision model. Pick one under Players and settings.`);
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
     const questions = { move: { type: 'choice', instructions: game.question(m, seat), criteria: Object.fromEntries(legal.map((x) => [x, null])) } };
     const stateText = `${p.rules}\n\nThe game state:\n${p.state}`;
-    run.live = { seat, kind: 'decision', model, sent: `${stateText}\n\n--- question ---\n${questions.move.instructions}\nOptions: ${legal.join(', ')}`, text: '', reasoning: '', firstAt: 0, lastAt: 0 };
+    run.live = { seat, kind: 'decision', model, sent: sentFor(m, seat, 'decision'), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog();
-    const { resp } = await send('decision', { model, state: stateText, questions }, { signal });
+    const { resp } = await send('decision', { model, state: stateText, questions }, { signal, provider: id });
     if (!resp.ok) throw new Error(errorMessage(resp));
-    const { answers, usage } = read('decision', resp);
+    const { answers, usage } = read('decision', resp, id);
     addCost(seat, usage);
     const a = answers?.move;
     const raw = JSON.stringify(a ?? resp.data, null, 1);
@@ -333,6 +348,7 @@ export function gameTable(root, game) {
         model: e.model, reason: e.reason || undefined, odds: e.odds, retried: e.retried, structured: e.structured,
         seconds: e.ms ? +(e.ms / 1000).toFixed(1) : undefined, cost: e.usage?.cost, usage: e.usage,
         state: e.kind !== 'person' && !e.skipped ? game.prompt({ ...m, moves: m.moves.slice(0, i) }, e.seat).state : undefined,
+        question: e.kind === 'decision' && !e.skipped ? game.question({ ...m, moves: m.moves.slice(0, i) }, e.seat) : undefined,
         answer: e.raw, reasoning: e.reasoning || undefined,
       })),
       board: game.boardText?.(m),
@@ -350,9 +366,9 @@ export function gameTable(root, game) {
     if (run.busy) return;
     if (s.match && next() >= 0 && s.match.moves.length && !confirm('End this game and start a new one?')) return;
     // Every model seat needs its model on this provider; names must differ (the prompt uses them).
-    const missing = s.seats.filter((c) => c.kind !== 'person' && !modelOf(c, c.kind)).map((c) => c.name || 'a player');
+    const missing = s.seats.filter((c) => c.kind !== 'person' && !modelOf(c, c.kind, state.provider)).map((c) => c.name || 'a player');
     if (missing.length) { run.note = { text: `Pick a model for ${andList(missing)} under Players and settings.`, warn: true }; settings.open = true; render(); return; }
-    if (noDecisions() && s.seats.some((c) => c.kind === 'decision')) { run.note = { text: `${provider()?.label} has no decisions endpoint: give every decision seat a chat model.`, warn: true }; settings.open = true; render(); return; }
+    if (noDecisions(state.provider) && s.seats.some((c) => c.kind === 'decision')) { run.note = { text: `${provider()?.label} has no decisions endpoint: give every decision seat a chat model.`, warn: true }; settings.open = true; render(); return; }
     const used = new Set();
     const seats = s.seats.map((c, i) => {
       const base = c.name.trim() || `Player ${i + 1}`;
@@ -537,10 +553,8 @@ export function gameTable(root, game) {
     const items = m.moves.map((e, i) => {
       const who = m.seats[e.seat] || { name: '?', color: '#888' };
       const meta = [e.model ? short(e.model) : '', e.usage?.cost ? money(e.usage.cost) : '', e.ms ? `${(e.ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
-      const sent = () => {
-        const p = game.prompt({ ...m, moves: m.moves.slice(0, i) }, e.seat);
-        return `${p.rules}${e.kind === 'chat' ? `\n\n${game.answer}` : ''}\n\n--- state ---\n${p.state}`;
-      };
+      // Rebuilt from the moves before this one: the same text the model was sent.
+      const sent = () => sentFor({ ...m, moves: m.moves.slice(0, i) }, e.seat, e.kind);
       const details = el('details', { class: 'gt-more' }, el('summary', { text: 'Sent and answered' }));
       // Built when opened: the prompt is rebuilt from the moves before this one.
       details.addEventListener('toggle', () => {
@@ -573,11 +587,24 @@ export function gameTable(root, game) {
   }
 
   function render() {
-    renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLog(); updateSettingsLine();
+    renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLog(); updateSettingsLine(); updateEditorState();
+  }
+
+  // While a game is on, its players can't be removed, and when the page has switched provider since
+  // it started, a note says which provider the game (and the models shown) belong to.
+  function updateEditorState() {
+    for (const b of seatList.querySelectorAll('.gt-remove')) {
+      b.disabled = s.seats.length <= game.seats.min || ongoing();
+      b.title = ongoing() ? 'End this game first (New game): it still needs this player' : b.getAttribute('aria-label');
+    }
+    const other = ongoing() && s.match.provider && s.match.provider !== state.provider;
+    providerNote.hidden = !other;
+    if (other) providerNote.textContent = `This game runs on ${provider(s.match.provider)?.label || s.match.provider}, where it started, so the models here are its models there. A new game uses ${provider()?.label || state.provider}.`;
   }
 
   /* ---- Players and settings ---- */
   const seatList = el('div', { class: 'gt-seat-list' });
+  const providerNote = el('div', { class: 'small gt-warn', hidden: '' });
   function renderSeatEditor() {
     const decisionsOff = noDecisions();
     seatList.replaceChildren(...s.seats.map((c, i) => {
@@ -594,13 +621,13 @@ export function gameTable(root, game) {
       let model = null;
       if (c.kind !== 'person') {
         const f = modelField({ value: modelOf(c, c.kind), placeholder: c.kind === 'decision' ? 'a decision model' : 'a chat model', 'aria-label': `${c.name}'s model` }, c.kind);
-        f.input.addEventListener('change', () => { c[c.kind] = { ...c[c.kind], [state.provider]: f.input.value.trim() }; if (run.note?.warn) run.note = null; save(); render(); });
+        f.input.addEventListener('change', () => { c[c.kind] = { ...c[c.kind], [prov()]: f.input.value.trim() }; if (run.note?.warn) run.note = null; save(); render(); });
         model = f.wrap;
       }
       return el('div', { class: 'gt-seat-edit' },
         el('span', { class: 'muted small gt-num', text: String(i + 1) }), color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }),
-        el('button', { type: 'button', class: 'icon-btn', title: `Remove ${c.name}`, 'aria-label': `Remove ${c.name}`, text: '×', disabled: s.seats.length <= game.seats.min || undefined,
-          onclick: () => { s.seats.splice(i, 1); save(); renderSeatEditor(); render(); } }));
+        el('button', { type: 'button', class: 'icon-btn gt-remove', title: ongoing() ? 'End this game first (New game): it still needs this player' : `Remove ${c.name}`, 'aria-label': `Remove ${c.name}`, text: '×', disabled: s.seats.length <= game.seats.min || ongoing() || undefined,
+          onclick: () => { if (ongoing()) return; s.seats.splice(i, 1); save(); renderSeatEditor(); render(); } }));
     }), el('button', {
       type: 'button', class: 'secondary', text: '+ Add player', disabled: s.seats.length >= game.seats.max || undefined,
       onclick: () => {
@@ -633,6 +660,7 @@ export function gameTable(root, game) {
   const settings = el('details', { class: 'gc-settings gt-settings' },
     el('summary', {}, el('strong', { text: '⚙ Players and settings' }), settingsLine),
     el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. Changes apply from the next game, except a model, which can change at any time.' }),
+    providerNote,
     seatList,
     el('div', { class: 'grid3' },
       ...optionFields,

@@ -170,7 +170,9 @@ function board(m, { playable, color, onPlay, last }) {
   const x = (c) => PAD + c * CELL;
   const y = (r) => PAD + r * CELL;
   const ends = (l) => ({ x1: x(l.c), y1: y(l.r), x2: x(l.c + (l.across ? 1 : 0)), y2: y(l.r + (l.across ? 0 : 1)) });
-  const root = svg('svg', { class: 'dab-board', viewBox: `0 0 ${size} ${size}`, role: 'img', 'aria-label': `Dots and Boxes board, ${drawn.size} of ${g.lines.length} lines drawn` });
+  // An image while nothing on it can be clicked; on a person's turn a labelled group, since an image
+  // role would hide the line buttons inside it from screen readers.
+  const root = svg('svg', { class: 'dab-board', viewBox: `0 0 ${size} ${size}`, role: playable ? 'group' : 'img', 'aria-label': `Dots and Boxes board, ${drawn.size} of ${g.lines.length} lines drawn${playable ? '. Each line you can draw is a button.' : ''}` });
   for (const b of g.boxes) {
     if (!owner.has(b.id)) continue;
     const p = m.seats[owner.get(b.id)];

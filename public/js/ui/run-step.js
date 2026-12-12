@@ -16,6 +16,7 @@ export async function runStep(form, out, fn) {
   form._abort = new AbortController();
   const label = btn.textContent;
   btn.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
   btn.textContent = 'Sending…';
   form._cancelBtn.hidden = false;
   const waiting = el('div', { class: 'muted', text: 'Waiting for response…' });
@@ -34,6 +35,7 @@ export async function runStep(form, out, fn) {
   } finally {
     clearInterval(timer);
     btn.disabled = false;
+    btn.removeAttribute('aria-busy');
     btn.textContent = label;
     form._cancelBtn.hidden = true;
     form._abort = null;

@@ -124,7 +124,9 @@ export function gameTable(root, game) {
   // paused: no model moves until Continue (also after a reload, so nothing is spent unasked).
   // problem: a model turn that failed; the game waits for Try again or Skip.
   const run = { busy: false, paused: true, step: false, abort: null, current: -1, since: 0, problem: null, note: null };
-  const cfgOf = (seat) => s.seats.find((c) => c.id === seat.id);
+  // A player's settings (models, reasoning, hints): from the setup, or, for a player removed during
+  // this game, the settings it had then, so it plays on to the end of the game (s.match.gone).
+  const cfgOf = (seat) => s.seats.find((c) => c.id === seat.id) || s.match?.gone?.[seat.id];
   const onScreen = () => root.isConnected && root.getClientRects().length > 0;
   const next = () => (s.match ? game.turn(s.match) : -1);
   // A game stays on the provider it started on, like a video job: its requests, models and
@@ -614,13 +616,20 @@ export function gameTable(root, game) {
     renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLog(); updateSettingsLine(); updateEditorState();
   }
 
-  // While a game is on, its players can't be removed, and when the page has switched provider since
-  // it started, a note says which provider the game (and the models shown) belong to.
+  // × removes a player from the next game; at the fewest players a game takes it is greyed out, with
+  // the reason. A player removed during a game plays on to its end, and a note says so. When the page
+  // has switched provider since the game started, a note says which provider the game (and the models
+  // shown) belong to.
   function updateEditorState() {
     for (const b of seatList.querySelectorAll('.gt-remove')) {
-      b.disabled = s.seats.length <= game.seats.min || ongoing();
-      b.title = ongoing() ? 'End this game first (New game): it still needs this player' : b.getAttribute('aria-label');
+      const atMin = s.seats.length <= game.seats.min;
+      b.disabled = atMin;
+      b.title = atMin ? `A game needs at least ${game.seats.min} players`
+        : `${b.getAttribute('aria-label')}${ongoing() ? ' from the next game (this game keeps its players to the end)' : ''}`;
     }
+    const gone = ongoing() ? s.match.seats.filter((p) => !s.seats.some((c) => c.id === p.id)).map((p) => p.name) : [];
+    goneNote.hidden = !gone.length;
+    if (gone.length) goneNote.textContent = `${andList(gone)} ${gone.length === 1 ? 'plays' : 'play'} this game to the end, and ${gone.length === 1 ? 'is' : 'are'} gone from the next one.`;
     const other = ongoing() && s.match.provider && s.match.provider !== state.provider;
     providerNote.hidden = !other;
     if (other) providerNote.textContent = `This game runs on ${provider(s.match.provider)?.label || s.match.provider}, where it started, so the models here are its models there. A new game uses ${provider()?.label || state.provider}.`;
@@ -629,6 +638,14 @@ export function gameTable(root, game) {
   /* ---- Players and settings ---- */
   const seatList = el('div', { class: 'gt-seat-list' });
   const providerNote = el('div', { class: 'small gt-warn', hidden: '' });
+  const goneNote = el('div', { class: 'small muted', hidden: '' });
+  // Removes a player from the setup. During a game its settings stay with the game, so it plays on.
+  function removeSeat(i) {
+    if (s.seats.length <= game.seats.min) return;
+    const [c] = s.seats.splice(i, 1);
+    if (ongoing() && s.match.seats.some((p) => p.id === c.id)) s.match.gone = { ...s.match.gone, [c.id]: c };
+    save(); renderSeatEditor(); render();
+  }
   function renderSeatEditor() {
     const decisionsOff = noDecisions();
     seatList.replaceChildren(...s.seats.map((c, i) => {
@@ -659,8 +676,7 @@ export function gameTable(root, game) {
       }
       return el('div', { class: 'gt-seat-edit' },
         el('span', { class: 'muted small gt-num', text: String(i + 1) }), color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }),
-        el('button', { type: 'button', class: 'icon-btn gt-remove', title: ongoing() ? 'End this game first (New game): it still needs this player' : `Remove ${c.name}`, 'aria-label': `Remove ${c.name}`, text: '×', disabled: s.seats.length <= game.seats.min || ongoing() || undefined,
-          onclick: () => { if (ongoing()) return; s.seats.splice(i, 1); save(); renderSeatEditor(); render(); } }));
+        el('button', { type: 'button', class: 'icon-btn gt-remove', 'aria-label': `Remove ${c.name}`, text: '×', onclick: () => removeSeat(i) }));
     }), el('button', {
       type: 'button', class: 'secondary', text: '+ Add player', disabled: s.seats.length >= game.seats.max || undefined,
       onclick: () => {
@@ -695,6 +711,7 @@ export function gameTable(root, game) {
     el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. Changes apply from the next game, except a model, which can change at any time.' }),
     providerNote,
     seatList,
+    goneNote,
     el('div', { class: 'grid3' },
       ...optionFields,
       field('Pause between model moves', delaySel, 'So you can follow the game'),

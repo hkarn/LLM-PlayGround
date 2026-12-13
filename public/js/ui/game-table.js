@@ -230,9 +230,9 @@ export function gameTable(root, game) {
     const usages = [];
     let problem = '';
     let r = null;
-    // The move shows in the list at once, with what was sent; the answer fills in as it streams.
+    // The Thinking box shows the move at once, with what was sent; the answer fills in as it streams.
     run.live = { seat, kind: 'chat', model, hints, sent: sentFor(m, seat, 'chat', hints), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
-    renderLog(); renderStatus();
+    renderLive(); renderStatus();
     const onDelta = (d) => {
       const L = run.live;
       if (!L) return;
@@ -243,7 +243,7 @@ export function gameTable(root, game) {
       liveSoon();
     };
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLog(); }
+      if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLive(true); }
       r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta, cfgOf(who)?.reasoning || 'default');
       usages.push(r.usage);
       addCost(seat, r.usage);
@@ -277,7 +277,7 @@ export function gameTable(root, game) {
     const hints = hintsOf(cfgOf(who));
     const stateText = `${withHints(p.rules, hints)}\n\n${p.state}`;
     run.live = { seat, kind: 'decision', model, hints, sent: sentFor(m, seat, 'decision', hints), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
-    renderLog();
+    renderLive();
     const { resp } = await send('decision', { model, state: stateText, questions }, { signal, provider: id });
     if (!resp.ok) throw new Error(errorMessage(resp));
     const { answers, usage } = read('decision', resp, id);
@@ -563,77 +563,108 @@ export function gameTable(root, game) {
     return `${L.text ? 'writing its answer' : 'reasoning'}… ${sec} s${quiet}`;
   }
 
-  // The move being made, at the top of the list: what was sent, then the reasoning, the answer and
-  // the reason as they stream in. Drawn once per ask; the stream only updates its text.
+  // The answer being written, in a fixed box between the Moves heading and the list, so the list only
+  // changes when a move is made. Folded (the default) it is one line: who is answering, what it is
+  // doing and for how long. Open, a pane shows what was sent (folded), then the reasoning and the
+  // answer as they stream in, kept at the end unless the user scrolls up; its height is set by
+  // dragging its corner. Whether it is open, and its height, are kept in this browser. When the
+  // answer is complete, the move goes into the list and the box waits for the next model.
   let liveParts = null;
+  let liveShown = null; // the ask the box is drawn for (run.live), or null while no model answers
   let liveTimer = null;
   const liveSoon = () => { if (!liveTimer) liveTimer = setTimeout(() => { liveTimer = null; updateLive(); }, 60); };
-  // Keeps a growing text scrolled to its end, unless the user scrolled up to read.
-  const follow = (pre, text) => {
-    const atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 30;
-    if (pre.textContent !== text) pre.textContent = text;
-    if (atEnd) pre.scrollTop = pre.scrollHeight;
-  };
-  function buildLive() {
-    const L = run.live;
+  const liveLine = el('span', { class: 'gt-live-line' });
+  const livePane = el('div', { class: 'gt-live-pane' });
+  const liveBox = el('details', { class: 'gt-live', hidden: '' }, el('summary', {}, el('strong', { text: 'Thinking' }), liveLine), livePane);
+  rememberFold(liveBox, `game_${game.id}_live`, false);
+  const LIVE_HEIGHT = `game_${game.id}_liveHeight`;
+  livePane.style.height = `${Number(store.get(LIVE_HEIGHT)) || 240}px`;
+  // The height the user drags the corner to; a folded box (no height) is not a choice.
+  new ResizeObserver(() => { if (liveBox.open && livePane.offsetHeight > 0) store.set(LIVE_HEIGHT, String(livePane.offsetHeight)); }).observe(livePane);
+  liveBox.addEventListener('toggle', () => { if (liveBox.open) livePane.scrollTop = livePane.scrollHeight; });
+  // Drawn when a model is asked (again with force: asked a second time) and when it is done; other
+  // redraws only update its text, so the user's scroll and open folds in it stay.
+  function renderLive(force = false) {
+    const L = run.live || null;
     const m = s.match;
+    liveBox.hidden = !m;
+    if (!force && L === liveShown && livePane.childElementCount) { updateLive(); return; }
+    liveShown = L;
+    liveParts = null;
+    if (!m || !L) {
+      liveLine.replaceChildren(el('span', { class: 'muted', text: 'no model is answering' }));
+      livePane.replaceChildren(el('div', { class: 'muted small', text: 'While a model answers, its reasoning and its answer stream in here. When it has answered, its move goes into the list below.' }));
+      return;
+    }
     const who = m.seats[L.seat];
-    const parts = {
+    const p = {
       state: el('span', { class: 'muted small' }),
+      nothing: el('div', { class: 'muted small', text: 'Nothing has come yet.' }),
+      reasoningHead: el('div', { class: 'gt-live-head', text: 'Reasoning' }),
+      reasoning: el('pre', { class: 'gt-pre' }),
+      answerHead: el('div', { class: 'gt-live-head', text: 'Answer' }),
       move: el('code', {}),
       reason: el('div', { class: 'gt-reason' }),
-      reasoningPre: el('pre', { class: 'gt-pre' }),
-      answerPre: el('pre', { class: 'gt-pre' }),
+      answer: el('pre', { class: 'gt-pre' }),
     };
-    parts.reasoningBox = el('details', { class: 'gt-more', open: '' }, el('summary', { text: 'Reasoning' }), parts.reasoningPre);
-    parts.answerBox = el('details', { class: 'gt-more', open: '' }, el('summary', { text: 'Answer' }), parts.answerPre);
-    liveParts = parts;
-    const node = el('div', { class: 'gt-entry live' },
-      el('span', { class: 'gt-num muted small', text: String(m.moves.length + 1) }),
-      avatar(who.name, who.color),
-      el('div', { class: 'gt-entry-text' },
-        el('div', {}, el('strong', { text: who.name }), ' ', parts.move, L.hints ? hintsTag(L.hints) : null, ' ', parts.state),
-        el('div', { class: 'muted small', text: short(L.model) }),
-        L.problem ? el('div', { class: 'small gt-warn', text: `Asked again: ${L.problem}.` }) : null,
-        parts.reason, parts.reasoningBox, parts.answerBox,
-        el('details', { class: 'gt-more gt-sent', open: '' }, el('summary', { text: 'Sent' }), el('pre', { class: 'gt-pre', text: L.sent }))));
+    liveParts = p;
+    liveLine.replaceChildren(avatar(who.name, who.color), el('strong', { text: who.name }), p.state);
+    livePane.replaceChildren(...[
+      el('div', { class: 'muted small' }, `Move ${m.moves.length + 1} · ${short(L.model)}`, L.hints ? hintsTag(L.hints) : null),
+      L.problem ? el('div', { class: 'small gt-warn', text: `Asked again: ${L.problem}.` }) : null,
+      el('details', { class: 'gt-more' }, el('summary', { text: 'Sent' }), el('pre', { class: 'gt-pre', text: L.sent })),
+      p.nothing, p.reasoningHead, p.reasoning, p.answerHead, p.move, p.reason, p.answer].filter(Boolean));
+    livePane.scrollTop = 0;
     updateLive();
-    return node;
   }
   function updateLive() {
     const L = run.live;
     const p = liveParts;
     if (!L || !p) return;
     p.state.textContent = liveState();
+    const atEnd = livePane.scrollHeight - livePane.scrollTop - livePane.clientHeight < 30;
+    const move = partialField(L.text, 'move');
     const reason = partialField(L.text, 'reason');
+    p.nothing.hidden = Boolean(L.reasoning || L.text);
+    p.reasoningHead.hidden = p.reasoning.hidden = !L.reasoning;
+    if (p.reasoning.textContent !== L.reasoning) p.reasoning.textContent = L.reasoning;
+    p.answerHead.hidden = !L.text;
+    p.move.textContent = move;
+    p.move.hidden = !move;
     p.reason.textContent = reason;
     p.reason.hidden = !reason;
-    p.move.textContent = partialField(L.text, 'move') || '…';
-    follow(p.reasoningPre, L.reasoning);
-    p.reasoningBox.hidden = !L.reasoning;
-    follow(p.answerPre, L.text);
-    p.answerBox.hidden = !L.text;
+    // The answer as written while it has no reason to show yet (or never will: no JSON).
+    p.answer.hidden = !L.text || Boolean(reason);
+    if (p.answer.textContent !== L.text) p.answer.textContent = L.text;
+    if (atEnd && liveBox.open) livePane.scrollTop = livePane.scrollHeight;
   }
 
   // Newest first. Each model move shows its reason; the reasoning text, the decision model's top
   // choices and what was sent and answered are folded under it. Hovering a move marks it on the board.
+  // The list is redrawn when a move is made: the folds the user opened stay open, and if they have
+  // scrolled down, what they are reading stays in place as a new move arrives at the top.
+  const logOpen = new Set(); // `<match id>:<move>:<fold>` for each fold the user opened
+  const logFold = (key, label, fill) => {
+    const d = el('details', { class: 'gt-more' }, el('summary', { text: label }));
+    let filled = false;
+    const fillIn = () => { if (!filled) { filled = true; d.append(...fill()); } };
+    d.addEventListener('toggle', () => { if (d.open) { logOpen.add(key); fillIn(); } else logOpen.delete(key); });
+    if (logOpen.has(key)) { fillIn(); d.open = true; }
+    return d;
+  };
   function renderLog() {
     const m = s.match;
-    const live = m && run.live ? buildLive() : null;
-    if (!m || (!m.moves.length && !live)) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Every move shows here. A model\'s move comes with its reason, so you can follow how it thinks.' })); return; }
+    const top = logBox.scrollTop;
+    const height = logBox.scrollHeight;
+    if (!m || !m.moves.length) { logBox.replaceChildren(el('div', { class: 'muted gt-empty', text: 'Every move shows here. A model\'s move comes with its reason, so you can follow how it thinks.' })); return; }
     const items = m.moves.map((e, i) => {
       const who = m.seats[e.seat] || { name: '?', color: '#888' };
       const meta = [e.model ? short(e.model) : '', e.usage?.cost ? money(e.usage.cost) : '', e.ms ? `${(e.ms / 1000).toFixed(1)} s` : ''].filter(Boolean).join(' · ');
-      // Rebuilt from the moves before this one: the same text the model was sent.
-      const sent = () => sentFor({ ...m, moves: m.moves.slice(0, i) }, e.seat, e.kind, e.hints);
-      const details = el('details', { class: 'gt-more' }, el('summary', { text: 'Sent and answered' }));
-      // Built when opened: the prompt is rebuilt from the moves before this one.
-      details.addEventListener('toggle', () => {
-        if (!details.open || details.dataset.filled) return;
-        details.dataset.filled = '1';
-        details.append(el('div', { class: 'muted small', text: 'Sent:' }), el('pre', { class: 'gt-pre', text: sent() }),
-          el('div', { class: 'muted small', text: 'Answered:' }), el('pre', { class: 'gt-pre', text: e.raw || '' }));
-      });
+      // Built when opened: the prompt is rebuilt from the moves before this one, the same text the
+      // model was sent.
+      const details = logFold(`${m.id}:${i}:sent`, 'Sent and answered', () => [
+        el('div', { class: 'muted small', text: 'Sent:' }), el('pre', { class: 'gt-pre', text: sentFor({ ...m, moves: m.moves.slice(0, i) }, e.seat, e.kind, e.hints) }),
+        el('div', { class: 'muted small', text: 'Answered:' }), el('pre', { class: 'gt-pre', text: e.raw || '' })]);
       const node = el('div', { class: `gt-entry${e.skipped ? ' skipped' : ''}`, 'data-move': e.move || undefined },
         el('span', { class: 'gt-num muted small', text: String(i + 1) }),
         avatar(who.name, who.color),
@@ -648,7 +679,7 @@ export function gameTable(root, game) {
           e.skipped && e.problem ? el('div', { class: 'muted small', text: e.problem }) : null,
           e.reason ? el('div', { class: 'gt-reason', text: e.reason }) : null,
           e.odds?.length ? el('div', { class: 'gt-odds small' }, ...e.odds.map(([x, p]) => el('span', { class: 'gc-chip', text: `${x} ${Math.round(p * 100)} %` }))) : null,
-          e.reasoning ? el('details', { class: 'gt-more' }, el('summary', { text: 'Reasoning' }), el('pre', { class: 'gt-pre', text: e.reasoning })) : null,
+          e.reasoning ? logFold(`${m.id}:${i}:reasoning`, 'Reasoning', () => [el('pre', { class: 'gt-pre', text: e.reasoning })]) : null,
           e.kind === 'person' || e.skipped ? null : details));
       if (e.move) {
         const mark = (on) => boardBox.querySelector(`[data-move="${e.move}"]`)?.classList.toggle('gt-hl', on);
@@ -657,11 +688,12 @@ export function gameTable(root, game) {
       }
       return node;
     });
-    logBox.replaceChildren(...(live ? [live] : []), ...items.reverse());
+    logBox.replaceChildren(...items.reverse());
+    if (top > 0) logBox.scrollTop = top + logBox.scrollHeight - height;
   }
 
   function render() {
-    renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLog(); updateSettingsLine(); updateEditorState();
+    renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLive(); renderLog(); updateSettingsLine(); updateEditorState();
   }
 
   // × removes a player from the next game; at the fewest players a game takes it is greyed out, with
@@ -803,7 +835,7 @@ export function gameTable(root, game) {
     settings,
     el('div', { class: 'gt-play' },
       el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, undoBtn, newBtn, exportBtn), boardBox, seatsBox),
-      el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), logBox))));
+      el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), liveBox, logBox))));
   fillModels();
   renderSeatEditor();
   render();

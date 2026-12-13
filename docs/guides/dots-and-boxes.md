@@ -72,7 +72,11 @@ Players take turns in the order listed; the first one starts. Each player has a 
   - If a model is already thinking about its answer, that answer is cancelled. The provider may still charge for the part it wrote.
   - If models have moved since, their moves are taken back too, after a question saying how many. What they cost stays in the game's total.
   - Press it again to go back one more of your moves. With several people playing, it takes back the last move any of them made.
-- While a model thinks, its move shows at once at the top of **Moves**, with what it was sent (**Sent**). Its reasoning, its answer and its reason fill in as they arrive.
+- While a model thinks, the **Thinking** box at the top of **Moves** shows it. The box is folded by default to one line: who is answering, what it is doing and the seconds so far.
+  - Click the line to open the box. It shows what the model was sent (**Sent**, folded), then its reasoning and its answer as they arrive, scrolled to the newest text unless you scroll up to read.
+  - Drag the box's bottom-right corner to make it taller or shorter.
+  - The page remembers whether the box is open and how tall it is.
+  - When the model has answered, its move goes into the list below, and the box waits for the next model. The list itself only changes when a move is made.
 - The line above the board says what the model is doing: waiting for the model to start, reasoning, or writing its answer, with the seconds so far. If nothing new arrives for 15 seconds, it adds "nothing new for … s", so a stuck model looks different from a thinking one. **Stop** ends the wait.
 - **Pause** stops after the move being made. **Stop** cancels the answer being written and pauses; **Continue** asks that player again.
 - When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
@@ -82,7 +86,7 @@ Players take turns in the order listed; the first one starts. Each player has a 
 
 ## The moves
 
-The **Moves** list beside the board shows every move, newest first: who made it, the line, any boxes it took, the model, the cost and how long it took.
+The **Moves** list beside the board shows every move, newest first: who made it, the line, any boxes it took, the model, the cost and how long it took. A fold you open stays open as new moves arrive, and if you have scrolled down to read an older move, it stays in place when a new one is added at the top.
 
 - A model's **reason** for the move is shown under it.
 - **Reasoning** (folded) is the model's own reasoning text, when the model and provider return it.

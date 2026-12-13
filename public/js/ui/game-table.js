@@ -30,11 +30,14 @@ import { infoBox } from './tool-layout.js';
 //   again(entry)  why a player moves again ('took b2'), or ''; scoreLabel(n): 'boxes'; howTo(): the
 //                 rules for people, shown in the How to play box (open on the first visit)
 //   boardText(match)  the board drawn in text, for the export
-// A match is plain JSON, kept in localStorage with the players and settings: { options, seats
-// (a copy, with the names used in this game), moves, cost (per seat), provider }. Each move entry has
-// the seat, the game's fields, and for a model its reason, reasoning, model, usage and raw answer.
+// The players and settings are set up first (s.seats, s.options), then Start game copies them into a
+// match and locks them until Reset. A match is plain JSON, kept in localStorage with the setup:
+// { options, seats (a copy: the names used in this game, and for a model player the model on the
+// game's provider, its reasoning level and its play hints), moves, cost (per seat), provider }. Each
+// move entry has the seat, the game's fields, and for a model its reason, reasoning, model, usage and
+// raw answer.
 
-export const SEAT_COLORS = ['#7c5cd6', '#d6705c', '#3f9e7a', '#c79a1e', '#3a86c8', '#c2477f'];
+export const SEAT_COLORS = ['#7c5cd6', '#d6705c', '#3f9e7a', '#c79a1e', '#3a86c8', '#c2477f', '#1f9fb3', '#8a6240', '#7d9a1f', '#b8323f'];
 const KINDS = { person: 'Person', chat: 'Chat model', decision: 'Decision model' };
 // How much a chat model reasons, per player. The request fields for each level come from the
 // provider file (endpoints.chat.reasoningLevels; false where the provider can't set it).
@@ -47,6 +50,13 @@ const REASONING_CHARS = 20000; // kept per move; longer reasoning is cut, to kee
 const HINTS_MAX = 2000;
 const hintsOf = (cfg) => (typeof cfg?.hints === 'string' ? cfg.hints.trim().slice(0, HINTS_MAX) : '');
 const withHints = (rules, hints) => (hints ? `${rules}\n\nPlay hints for you, from the person who set up this game:\n${hints}` : rules);
+// What a model player plays a game with, copied from its setup into the match when the game starts:
+// its model on the game's provider, its reasoning level (a chat model) and its play hints.
+const playWith = (c, kind, prov) => (kind === 'person' ? {} : {
+  model: (c?.[kind]?.[prov] || '').trim(),
+  reasoning: kind === 'chat' && REASONING[c?.reasoning] && c.reasoning !== 'default' ? c.reasoning : undefined,
+  hints: hintsOf(c) || undefined,
+});
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 const short = (id) => String(id || '').replace(/^~/, '').split('/').pop();
@@ -118,6 +128,16 @@ function load(game) {
         color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : SEAT_COLORS[i % SEAT_COLORS.length], chat: { ...c.chat }, decision: { ...c.decision },
         reasoning: REASONING[c.reasoning] ? c.reasoning : 'default', hints: hintsOf(c) }));
       if (s.match && !(Array.isArray(s.match.moves) && Array.isArray(s.match.seats) && s.match.options)) s.match = null;
+      if (s.match) {
+        // A game saved before matches kept what each model player plays with: copied in now from the
+        // setup (or, for a player removed during it, from the settings it had then).
+        const setupOf = (p) => s.seats.find((c) => c.id === p.id) || s.match.gone?.[p.id];
+        s.match.seats = s.match.seats.map((p) => {
+          const x = p.kind === 'person' || typeof p.model === 'string' ? p : { ...p, ...playWith(setupOf(p), p.kind, s.match.provider || state.provider) };
+          return { ...x, reasoning: REASONING[x.reasoning] ? x.reasoning : undefined, hints: hintsOf(x) || undefined };
+        });
+        delete s.match.gone;
+      }
       return s;
     }
   } catch { /* fall through */ }
@@ -130,16 +150,16 @@ export function gameTable(root, game) {
   // paused: no model moves until Continue (also after a reload, so nothing is spent unasked).
   // problem: a model turn that failed; the game waits for Try again or Skip.
   const run = { busy: false, paused: true, step: false, abort: null, current: -1, since: 0, problem: null, note: null };
-  // A player's settings (models, reasoning, hints): from the setup, or, for a player removed during
-  // this game, the settings it had then, so it plays on to the end of the game (s.match.gone).
-  const cfgOf = (seat) => s.seats.find((c) => c.id === seat.id) || s.match?.gone?.[seat.id];
   const onScreen = () => root.isConnected && root.getClientRects().length > 0;
   const next = () => (s.match ? game.turn(s.match) : -1);
+  const ongoing = () => Boolean(s.match) && next() >= 0;
+  // While a game is on the board (being played or over), the players and settings are locked:
+  // Reset ends the game and unlocks them. The pause between model moves can change at any time.
+  const locked = () => Boolean(s.match);
   // A game stays on the provider it started on, like a video job: its requests, models and
   // structured-output memory are that provider's even if the page switches provider meanwhile.
-  // Between games (none, or the last one over) it is the selected provider.
-  const ongoing = () => Boolean(s.match) && next() >= 0;
-  const prov = () => (ongoing() && s.match.provider) || state.provider;
+  // With no game on the board it is the selected provider.
+  const prov = () => s.match?.provider || state.provider;
   const modelOf = (cfg, kind, id = prov()) => (cfg?.[kind]?.[id] || '').trim();
   const noDecisions = (id = prov()) => Boolean(provider(id)?.unsupported?.includes('decision'));
   // What a model was sent for a move, as shown under it: the rules (with that player's hints, if it
@@ -221,11 +241,11 @@ export function gameTable(root, game) {
   // a second one leaves the choice to the user (Try again or Skip).
   async function askChat(m, seat, signal) {
     const who = m.seats[seat];
-    const model = modelOf(cfgOf(who), 'chat');
-    if (!model) throw new Error(`${who.name} has no chat model. Pick one under Players and settings.`);
+    const model = who.model;
+    if (!model) throw new Error(`${who.name} has no chat model. Reset, then pick one under Players and settings.`);
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
-    const hints = hintsOf(cfgOf(who));
+    const hints = who.hints || '';
     const messages = [{ role: 'system', content: `${withHints(p.rules, hints)}\n\n${game.answer}` }, { role: 'user', content: p.state }];
     const usages = [];
     let problem = '';
@@ -244,7 +264,7 @@ export function gameTable(root, game) {
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt) { Object.assign(run.live, { text: '', reasoning: '', firstAt: 0, lastAt: 0, problem }); renderLog(); }
-      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta, cfgOf(who)?.reasoning || 'default');
+      r = await chat(model, messages, answerSchema(legal, game.moveHint), signal, onDelta, who.reasoning || 'default');
       usages.push(r.usage);
       addCost(seat, r.usage);
       const ans = parseAnswer(r.text);
@@ -268,13 +288,13 @@ export function gameTable(root, game) {
   async function askDecision(m, seat, signal) {
     const who = m.seats[seat];
     const id = prov();
-    if (noDecisions(id)) throw new Error(`${provider(id)?.label || 'This provider'} has no decisions endpoint. Give ${who.name} a chat model in a new game.`);
-    const model = modelOf(cfgOf(who), 'decision');
-    if (!model) throw new Error(`${who.name} has no decision model. Pick one under Players and settings.`);
+    if (noDecisions(id)) throw new Error(`${provider(id)?.label || 'This provider'} has no decisions endpoint. Reset, then give ${who.name} a chat model.`);
+    const model = who.model;
+    if (!model) throw new Error(`${who.name} has no decision model. Reset, then pick one under Players and settings.`);
     const legal = game.legal(m);
     const p = game.prompt(m, seat);
     const questions = { move: { type: 'choice', instructions: game.question(m, seat), criteria: Object.fromEntries(legal.map((x) => [x, null])) } };
-    const hints = hintsOf(cfgOf(who));
+    const hints = who.hints || '';
     const stateText = `${withHints(p.rules, hints)}\n\n${p.state}`;
     run.live = { seat, kind: 'decision', model, hints, sent: sentFor(m, seat, 'decision', hints), text: '', reasoning: '', firstAt: 0, lastAt: 0 };
     renderLog();
@@ -400,11 +420,11 @@ export function gameTable(root, game) {
     const hintsUsed = (i) => { const h = [...new Set(m.moves.filter((e) => e.seat === i && e.hints).map((e) => e.hints))]; return h.length ? h : undefined; };
     const data = {
       format: 'llm-playground/game', version: 1, game: game.id, exported: new Date().toISOString(), started: m.started,
-      _about: 'A board game played on LLM PlayGround. "rules" is the system prompt the first model player got (each model got it with its own name). For each model move, "state" is the game state it was sent, "answer" its raw reply, "reason" its stated reason, and "reasoning" its reasoning text when the provider returned it. "hints" are play hints that player\'s model alone got, after the rules; a player\'s "hints" lists every set it played with. "board" draws the board at the end: + dots, --- and | lines, a player\'s initial in each box they took.',
+      _about: 'A board game played on LLM PlayGround. "rules" is the system prompt the first model player got (each model got it with its own name). For each model move, "state" is the game state it was sent, "answer" its raw reply, "reason" its stated reason, and "reasoning" its reasoning text when the provider returned it. "hints" are play hints that player\'s model alone got, after the rules; a player\'s "hints" lists every set it played with. A player\'s "model" and "reasoningLevel" are what it was set to play with, "models" the model ids the provider answered with. "board" draws the board at the end: + dots, --- and | lines, a player\'s initial in each box they took.',
       provider: m.provider,
       options: m.options,
       result: next() < 0 ? game.result(m) : 'Not finished',
-      players: m.seats.map((p, i) => ({ name: p.name, plays: p.kind, models: p.kind === 'person' ? undefined : modelsOf(i), hints: hintsUsed(i), score: scores[i], cost: +(m.cost?.[i] || 0).toFixed(6) })),
+      players: m.seats.map((p, i) => ({ name: p.name, plays: p.kind, model: p.model, models: p.kind === 'person' ? undefined : modelsOf(i), reasoningLevel: p.reasoning, hints: hintsUsed(i), score: scores[i], cost: +(m.cost?.[i] || 0).toFixed(6) })),
       rules: first >= 0 ? `${game.prompt({ ...m, moves: [] }, first).rules}${m.seats[first].kind === 'chat' ? `\n\n${game.answer}` : ''}` : undefined,
       moves: m.moves.map((e, i) => ({
         n: i + 1, by: m.seats[e.seat]?.name, plays: e.kind,
@@ -426,9 +446,9 @@ export function gameTable(root, game) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function newGame() {
-    if (run.busy) return;
-    if (s.match && next() >= 0 && s.match.moves.length && !confirm('End this game and start a new one?')) return;
+  // Start game: the setup becomes the game, on the selected provider, and is locked until Reset.
+  function startGame() {
+    if (run.busy || s.match) return;
     // Every model seat needs its model on this provider; names must differ (the prompt uses them).
     const missing = s.seats.filter((c) => c.kind !== 'person' && !modelOf(c, c.kind, state.provider)).map((c) => c.name || 'a player');
     if (missing.length) { run.note = { text: `Pick a model for ${andList(missing)} under Players and settings.`, warn: true }; settings.open = true; render(); return; }
@@ -439,13 +459,29 @@ export function gameTable(root, game) {
       let name = base;
       for (let k = 2; used.has(name.toLowerCase()); k++) name = `${base} ${k}`;
       used.add(name.toLowerCase());
-      return { id: c.id, name, color: c.color, kind: c.kind };
+      return { id: c.id, name, color: c.color, kind: c.kind, ...playWith(c, c.kind, state.provider) };
     });
     s.match = { id: uid(), started: new Date().toISOString(), provider: state.provider, options: { ...s.options }, seats, moves: [], cost: {} };
     run.problem = null; run.note = null; run.paused = false;
     save();
+    settings.open = false; // locked now; its line still says who plays
+    renderSeatEditor();
     render();
     loop();
+  }
+
+  // Reset: ends the game on the board (asking first while it is being played and has moves), cancels
+  // a model being asked, and unlocks the players and settings for the next game.
+  function reset() {
+    if (!s.match) return;
+    if (ongoing() && s.match.moves.length && !confirm('End this game? Its moves are gone after this; Export saves them first.')) return;
+    s.match = null;
+    run.problem = null; run.note = null; run.paused = true; run.step = false;
+    run.abort?.abort(); // the model being asked, or the pause between model moves
+    save();
+    settings.open = true;
+    renderSeatEditor();
+    render();
   }
 
   /* ---- Drawing ---- */
@@ -456,7 +492,8 @@ export function gameTable(root, game) {
   const seatsBox = el('div', { class: 'gt-seats' });
   const logBox = el('div', { class: 'gt-log' });
 
-  const newBtn = el('button', { type: 'button', text: 'New game', onclick: newGame });
+  // One button for the game itself: Start game while setting up, Reset while a game is on the board.
+  const gameBtn = el('button', { type: 'button', onclick: () => (s.match ? reset() : startGame()) });
   const continueBtn = el('button', { type: 'button', class: 'primary', text: 'Continue', onclick: () => { run.paused = false; run.note = null; loop(); } });
   const stepBtn = el('button', { type: 'button', class: 'secondary', text: 'One move', title: 'Let the next model make one move, then pause', onclick: () => { run.step = true; run.note = null; loop(); } });
   const pauseBtn = el('button', { type: 'button', class: 'secondary', text: 'Pause', title: 'Pause after the move being made', onclick: () => { run.paused = true; render(); } });
@@ -484,8 +521,8 @@ export function gameTable(root, game) {
         run.problem.reasoning ? el('details', {}, el('summary', { text: 'Its reasoning' }), el('pre', { class: 'gt-pre', text: run.problem.reasoning })) : null));
     } else if (!m) {
       const who = s.seats.map((c) => (c.kind === 'person' ? `${c.name} (you)` : `${c.name} (${short(modelOf(c, c.kind)) || 'no model yet'})`));
-      parts.push(el('span', {}, el('strong', { text: 'Ready to play: ' }), `${andList(who)}. Press `, el('strong', { text: 'New game' }), ' to start, or change the players under Players and settings.'));
-    } else if (seat < 0) parts.push(el('strong', { text: game.result(m) }), el('span', { class: 'muted', text: 'Press New game to play again.' }));
+      parts.push(el('span', {}, el('strong', { text: 'Ready to play: ' }), `${andList(who)}. Press `, el('strong', { text: 'Start game' }), ' to start, or change the players under Players and settings first.'));
+    } else if (seat < 0) parts.push(el('strong', { text: game.result(m) }), el('span', { class: 'muted', text: 'Press Reset to set up the next game.' }));
     else if (run.current >= 0) {
       parts.push(avatar(who.name, who.color), el('span', {}, el('strong', { text: who.name }), ` is ${liveState()}`));
     } else if (who.kind === 'person') {
@@ -498,6 +535,10 @@ export function gameTable(root, game) {
     else if (run.paused) parts.push(el('span', {}, 'Paused. ', el('strong', { text: who.name }), ' is next.'));
     else parts.push(el('span', {}, el('strong', { text: who.name }), ' is next.'));
     if (run.note) parts.push(el('div', { class: `small ${run.note.warn ? 'gt-warn' : 'muted'}`, text: run.note.text }));
+    // The page has switched provider since the game started: the game stays where it started.
+    if (m?.provider && m.provider !== state.provider) {
+      parts.push(el('div', { class: 'small gt-warn', text: `This game plays on ${provider(m.provider)?.label || m.provider}, where it started, with its models there. Reset sets up the next game on ${provider()?.label || state.provider}.` }));
+    }
     statusBox.replaceChildren(...parts);
     // While a model thinks, its seconds count up.
     if (run.current >= 0 && !ticker) ticker = setInterval(() => { if (run.current >= 0) { renderStatus(); updateLive(); } else { clearInterval(ticker); ticker = null; } }, 1000);
@@ -517,12 +558,16 @@ export function gameTable(root, game) {
     const seat = next();
     const over = !m || seat < 0;
     const modelNext = !over && m.seats[seat].kind !== 'person';
-    newBtn.className = over ? 'primary' : 'secondary';
     continueBtn.hidden = over || !run.paused || run.busy || Boolean(run.problem) || !modelNext;
     stepBtn.hidden = continueBtn.hidden;
     pauseBtn.hidden = over || run.paused || !run.busy;
     stopBtn.hidden = !run.busy || run.current < 0;
-    newBtn.disabled = run.busy;
+    // Start game waits while a reset game's last request winds down; Reset works at any time.
+    gameBtn.textContent = m ? 'Reset' : 'Start game';
+    gameBtn.className = over ? 'primary' : 'secondary';
+    gameBtn.disabled = !m && run.busy;
+    gameBtn.title = !m ? 'Start a game with these players and settings. They are locked until Reset.'
+      : over ? 'Clear the board and set up the next game' : 'End this game and unlock the players and settings';
     exportBtn.hidden = !m || !m.moves.length;
     const u = undoInfo();
     undoBtn.hidden = !u;
@@ -536,10 +581,11 @@ export function gameTable(root, game) {
     const seat = next();
     const total = m ? Object.values(m.cost || {}).reduce((a, b) => a + b, 0) : 0;
     seatsBox.replaceChildren(...seats.map((p, i) => {
-      const cfg = cfgOf(p);
-      const model = p.kind === 'person' ? '' : modelOf(cfg, p.kind);
-      const level = p.kind === 'chat' && cfg?.reasoning && cfg.reasoning !== 'default' && spec('chat', prov()).reasoningLevels ? ` · reasoning ${REASONING[cfg.reasoning].toLowerCase()}` : '';
-      const hints = p.kind === 'person' ? '' : hintsOf(cfg);
+      // In a game, what it plays with; before one, what the setup says.
+      const play = m ? p : playWith(p, p.kind, prov());
+      const model = play.model || '';
+      const level = play.reasoning && spec('chat', prov()).reasoningLevels ? ` · reasoning ${REASONING[play.reasoning].toLowerCase()}` : '';
+      const hints = play.hints || '';
       const what = p.kind === 'person' ? 'you' : `${p.kind === 'decision' ? 'decision · ' : ''}${short(model) || 'no model'}${level}${hints ? ' · hints' : ''}`;
       return el('div', { class: `gt-seat${m && i === seat ? ' turn' : ''}${run.current === i ? ' thinking' : ''}`, title: [model, hints && `Play hints: ${hints}`].filter(Boolean).join('\n') || undefined },
         avatar(p.name, p.color),
@@ -664,40 +710,94 @@ export function gameTable(root, game) {
     renderStatus(); renderBoard(); renderControls(); renderSeats(); renderLog(); updateSettingsLine(); updateEditorState();
   }
 
-  // × removes a player from the next game; at the fewest players a game takes it is greyed out, with
-  // the reason. A player removed during a game plays on to its end, and a note says so. When the page
-  // has switched provider since the game started, a note says which provider the game (and the models
-  // shown) belong to.
+  // The settings below the players are locked with them during a game, except the pause between
+  // model moves; a line at the top of the panel says why.
   function updateEditorState() {
-    for (const b of seatList.querySelectorAll('.gt-remove')) {
-      const atMin = s.seats.length <= game.seats.min;
-      b.disabled = atMin;
-      b.title = atMin ? `A game needs at least ${game.seats.min} players`
-        : `${b.getAttribute('aria-label')}${ongoing() ? ' from the next game (this game keeps its players to the end)' : ''}`;
-    }
-    const gone = ongoing() ? s.match.seats.filter((p) => !s.seats.some((c) => c.id === p.id)).map((p) => p.name) : [];
-    goneNote.hidden = !gone.length;
-    if (gone.length) goneNote.textContent = `${andList(gone)} ${gone.length === 1 ? 'plays' : 'play'} this game to the end, and ${gone.length === 1 ? 'is' : 'are'} gone from the next one.`;
-    const other = ongoing() && s.match.provider && s.match.provider !== state.provider;
-    providerNote.hidden = !other;
-    if (other) providerNote.textContent = `This game runs on ${provider(s.match.provider)?.label || s.match.provider}, where it started, so the models here are its models there. A new game uses ${provider()?.label || state.provider}.`;
+    for (const node of lockable) node.disabled = locked();
+    lockNote.hidden = !locked();
+    lockTag.hidden = !locked();
   }
 
   /* ---- Players and settings ---- */
   const seatList = el('div', { class: 'gt-seat-list' });
-  const providerNote = el('div', { class: 'small gt-warn', hidden: '' });
-  const goneNote = el('div', { class: 'small muted', hidden: '' });
-  // Removes a player from the setup. During a game its settings stay with the game, so it plays on.
+  const lockNote = el('div', { class: 'small gt-lock-note', hidden: '',
+    text: 'A game is on the board, so the players and settings are locked. Reset (above the board) ends it and unlocks them. The pause between model moves can change at any time.' });
+  const lockTag = el('span', { class: 'tag', hidden: '', text: 'locked', title: 'Locked while a game is on the board. Reset unlocks them.' });
   function removeSeat(i) {
-    if (s.seats.length <= game.seats.min) return;
-    const [c] = s.seats.splice(i, 1);
-    if (ongoing() && s.match.seats.some((p) => p.id === c.id)) s.match.gone = { ...s.match.gone, [c.id]: c };
+    if (locked() || s.seats.length <= game.seats.min) return;
+    s.seats.splice(i, 1);
     save(); renderSeatEditor(); render();
   }
+
+  // The order of play: drag a player's number up or down (mouse, pen or touch), or focus it and use
+  // the arrow keys. Its play hints move with it. While dragging, the player follows the pointer and
+  // the others make room; the page scrolls near the top or bottom edge.
+  function moveSeat(from, to) {
+    if (locked() || from === to || to < 0 || to >= s.seats.length) return;
+    const [c] = s.seats.splice(from, 1);
+    s.seats.splice(to, 0, c);
+    save(); renderSeatEditor(); render();
+    seatList.querySelector(`.gt-seat-group[data-id="${c.id}"] .gt-handle`)?.focus();
+  }
+  function dragSeat(e) {
+    if (locked() || e.button !== 0) return;
+    const handle = e.currentTarget;
+    const group = handle.closest('.gt-seat-group');
+    const groups = () => [...seatList.querySelectorAll('.gt-seat-group')];
+    const before = groups().map((g) => g.dataset.id).join();
+    const grab = e.clientY - group.getBoundingClientRect().top;
+    let y = e.clientY;
+    let dragging = false;
+    let frame = 0;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    // Past the middle of a neighbour, the neighbour moves to the other side of the dragged player
+    // (moving the neighbour, not the dragged player, keeps the pointer captured).
+    const place = () => {
+      const list = groups();
+      const k = list.indexOf(group);
+      const mid = (g) => { const r = g.getBoundingClientRect(); return r.top + r.height / 2; };
+      if (list[k - 1] && y < mid(list[k - 1])) group.after(list[k - 1]);
+      else if (list[k + 1] && y > mid(list[k + 1])) group.before(list[k + 1]);
+      else return false;
+      return true;
+    };
+    const tick = () => {
+      const edge = y < 110 ? y - 110 : y > innerHeight - 60 ? y - (innerHeight - 60) : 0;
+      if (edge) window.scrollBy(0, Math.max(-20, Math.min(20, edge / 3)));
+      group.style.transform = '';
+      for (let n = 0; n < s.seats.length && place(); n++);
+      groups().forEach((g, k) => { g.querySelector('.gt-handle').textContent = String(k + 1); });
+      group.style.transform = `translateY(${y - grab - group.getBoundingClientRect().top}px)`;
+      frame = requestAnimationFrame(tick);
+    };
+    const move = (ev) => {
+      y = ev.clientY;
+      if (!dragging && Math.abs(y - e.clientY) > 4) { dragging = true; group.classList.add('dragging'); tick(); }
+    };
+    const end = () => {
+      cancelAnimationFrame(frame);
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      handle.removeEventListener('lostpointercapture', end);
+      group.classList.remove('dragging');
+      group.style.transform = '';
+      const order = groups().map((g) => g.dataset.id);
+      if (order.join() === before) return;
+      s.seats = order.map((id) => s.seats.find((c) => c.id === id));
+      save(); renderSeatEditor(); render();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    handle.addEventListener('lostpointercapture', end);
+  }
+
   const hintsOpen = new Set(); // the players whose hints box is open, kept while the editor is redrawn
   // A model player's play hints, under its row: folded, with the start of the hints in the summary.
   function hintsBox(c) {
-    const ta = el('textarea', { rows: 3, maxlength: String(HINTS_MAX), 'aria-label': `${c.name}'s play hints`,
+    const ta = el('textarea', { rows: 3, maxlength: String(HINTS_MAX), 'aria-label': `${c.name}'s play hints`, disabled: locked(),
       placeholder: game.hintExample ? `For example: ${game.hintExample}` : 'Advice for this player\'s model' });
     ta.value = c.hints || '';
     const peek = el('span', { class: 'muted' });
@@ -709,7 +809,7 @@ export function gameTable(root, game) {
     ta.addEventListener('change', () => { c.hints = hintsOf({ hints: ta.value }); ta.value = c.hints; save(); showPeek(); render(); });
     const box = el('details', { class: 'gt-hints small' },
       el('summary', {}, 'Play hints', peek),
-      el('div', { class: 'muted', text: 'Advice only this player\'s model gets, after the rules, from its next move. The other players don\'t get it, and every move made with hints is marked and exported with them.' }),
+      el('div', { class: 'muted', text: 'Advice only this player\'s model gets, after the rules, on every move. The other players don\'t get it, and every move made with hints is marked and exported with them.' }),
       ta);
     box.open = hintsOpen.has(c.id);
     box.addEventListener('toggle', () => { if (box.open) hintsOpen.add(c.id); else hintsOpen.delete(c.id); });
@@ -718,40 +818,52 @@ export function gameTable(root, game) {
   }
   function renderSeatEditor() {
     const decisionsOff = noDecisions();
-    seatList.replaceChildren(...s.seats.flatMap((c, i) => {
-      const kind = el('select', { 'aria-label': `What plays ${c.name}` }, ...Object.entries(KINDS).map(([k, label]) => el('option', {
+    const off = locked();
+    const atMin = s.seats.length <= game.seats.min;
+    const atMax = s.seats.length >= game.seats.max;
+    seatList.classList.toggle('locked', off);
+    seatList.replaceChildren(...s.seats.map((c, i) => {
+      const kind = el('select', { 'aria-label': `What plays ${c.name}`, disabled: off }, ...Object.entries(KINDS).map(([k, label]) => el('option', {
         value: k, selected: c.kind === k || undefined,
         disabled: (k === 'decision' && decisionsOff && c.kind !== 'decision') || undefined,
         text: k === 'decision' && decisionsOff ? `${label} (not on this provider)` : label,
       })));
       kind.addEventListener('change', () => { c.kind = kind.value; if (run.note?.warn) run.note = null; fillModels(); save(); renderSeatEditor(); render(); });
-      const name = el('input', { value: c.name, 'aria-label': 'Name', placeholder: 'Name' });
+      const name = el('input', { value: c.name, 'aria-label': 'Name', placeholder: 'Name', disabled: off });
       name.addEventListener('change', () => { c.name = name.value.trim() || c.name; name.value = c.name; save(); render(); });
-      const color = el('input', { type: 'color', value: c.color, 'aria-label': `${c.name}'s colour` });
+      const color = el('input', { type: 'color', value: c.color, 'aria-label': `${c.name}'s colour`, disabled: off });
       color.addEventListener('change', () => { c.color = color.value; save(); render(); });
       let model = null;
       if (c.kind !== 'person') {
-        const f = modelField({ value: modelOf(c, c.kind), placeholder: c.kind === 'decision' ? 'a decision model' : 'a chat model', 'aria-label': `${c.name}'s model` }, c.kind);
+        const f = modelField({ value: modelOf(c, c.kind), placeholder: c.kind === 'decision' ? 'a decision model' : 'a chat model', 'aria-label': `${c.name}'s model`, disabled: off }, c.kind);
         f.input.addEventListener('change', () => { c[c.kind] = { ...c[c.kind], [prov()]: f.input.value.trim() }; if (run.note?.warn) run.note = null; save(); render(); });
         model = f.wrap;
-        // A chat model's reasoning level, where the provider can set one. Takes effect on its next move.
+        // A chat model's reasoning level, where the provider can set one.
         if (c.kind === 'chat') {
           const levels = spec('chat', prov()).reasoningLevels;
-          const sel = el('select', { 'aria-label': `${c.name}'s reasoning`, disabled: !levels || undefined,
+          const sel = el('select', { 'aria-label': `${c.name}'s reasoning`, disabled: off || !levels,
             title: levels ? 'How much the model thinks before it answers: more is slower and costs more, less can play worse. Model default sends nothing.' : `${provider(prov())?.label} has no reasoning setting` },
           ...Object.entries(REASONING).map(([k, label]) => el('option', { value: k, text: k === 'default' ? label : `Reasoning: ${label.toLowerCase()}`, selected: (levels ? c.reasoning || 'default' : 'default') === k || undefined })));
           sel.addEventListener('change', () => { c.reasoning = sel.value; save(); render(); });
           model = el('div', { class: 'gt-model-cell' }, model, sel);
         }
       }
+      const handle = el('button', { type: 'button', class: 'gt-handle', text: String(i + 1), disabled: off,
+        'aria-label': `Move ${c.name}, player ${i + 1} of ${s.seats.length}`,
+        title: off ? 'The order is locked during a game' : 'Drag up or down to change the order, or use the arrow keys',
+        onpointerdown: dragSeat,
+        onkeydown: (e) => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d) { e.preventDefault(); moveSeat(i, i + d); } } });
+      // × removes a player; at the fewest players a game takes, it is greyed out with the reason.
+      const remove = el('button', { type: 'button', class: 'icon-btn gt-remove', 'aria-label': `Remove ${c.name}`, text: '×', disabled: off || atMin,
+        title: off ? 'The players are locked during a game' : atMin ? `A game needs at least ${game.seats.min} players` : `Remove ${c.name}`,
+        onclick: () => removeSeat(i) });
       const row = el('div', { class: 'gt-seat-edit' },
-        el('span', { class: 'muted small gt-num', text: String(i + 1) }), color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }),
-        el('button', { type: 'button', class: 'icon-btn gt-remove', 'aria-label': `Remove ${c.name}`, text: '×', onclick: () => removeSeat(i) }));
-      return c.kind === 'person' ? [row] : [row, hintsBox(c)];
+        handle, color, name, kind, model || el('span', { class: 'muted small', text: 'plays on the board' }), remove);
+      return el('div', { class: 'gt-seat-group', 'data-id': c.id }, row, c.kind === 'person' ? null : hintsBox(c));
     }), el('button', {
-      type: 'button', class: 'secondary', disabled: s.seats.length >= game.seats.max || undefined,
+      type: 'button', class: 'secondary', disabled: off || atMax,
       // At the most players the game takes, the button says so instead of just greying out.
-      ...(s.seats.length >= game.seats.max
+      ...(atMax
         ? { text: `${game.seats.max} players at most`, title: `This game takes ${game.seats.max} players at most. Remove one (×) to add another.` }
         : { text: '+ Add player' }),
       onclick: () => {
@@ -763,38 +875,47 @@ export function gameTable(root, game) {
   }
 
   const field = (label, node, title) => el('label', { title }, label, node);
+  const lockable = []; // the settings locked during a game, with the players
   const numberField = (key, attrs) => {
     const input = el('input', { type: 'number', value: s[key] ?? '', ...attrs });
     input.addEventListener('change', () => { const v = input.value.trim(); s[key] = v === '' || !Number.isFinite(Number(v)) ? null : Number(v); save(); });
+    lockable.push(input);
     return input;
   };
   const optionFields = (game.options || []).map((o) => {
     const sel = el('select', {}, ...o.values.map(([v, text]) => el('option', { value: String(v), text, selected: String(s.options[o.key]) === String(v) || undefined })));
-    sel.addEventListener('change', () => { const v = o.values.find(([x]) => String(x) === sel.value)?.[0]; s.options[o.key] = v; save(); updateSettingsLine(); });
+    sel.addEventListener('change', () => { const v = o.values.find(([x]) => String(x) === sel.value)?.[0]; s.options[o.key] = v; save(); updateSettingsLine(); renderBoard(); });
+    lockable.push(sel);
     return field(o.label, sel, o.title);
   });
   const delaySel = el('select', {}, ...DELAYS.map(([v, text]) => el('option', { value: String(v), text, selected: s.delay === v || undefined })));
   delaySel.addEventListener('change', () => { s.delay = Number(delaySel.value); save(); });
 
+  // The folded panel's line: who plays (in a game, with what the game uses) and the game's options.
   const settingsLine = el('span', { class: 'gc-settings-line muted' });
   function updateSettingsLine() {
-    const opts = (game.options || []).map((o) => o.values.find(([v]) => v === s.options[o.key])?.[1]).filter(Boolean);
-    settingsLine.textContent = [...s.seats.map((c) => `${c.name} (${c.kind === 'person' ? 'you' : `${short(modelOf(c, c.kind)) || 'no model'}${hintsOf(c) ? ' + hints' : ''}`})`), ...opts].join(' · ');
+    const options = s.match?.options || s.options;
+    const opts = (game.options || []).map((o) => o.values.find(([v]) => v === options[o.key])?.[1]).filter(Boolean);
+    const players = (s.match?.seats || s.seats).map((p) => {
+      const play = s.match ? p : playWith(p, p.kind, prov());
+      return `${p.name} (${p.kind === 'person' ? 'you' : `${short(play.model) || 'no model'}${play.hints ? ' + hints' : ''}`})`;
+    });
+    settingsLine.textContent = [...players, ...opts].join(' · ');
   }
   const settings = el('details', { class: 'gc-settings gt-settings' },
-    el('summary', {}, el('strong', { text: '⚙ Players and settings' }), settingsLine),
-    el('div', { class: 'muted small', text: 'Players take turns in this order. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. A model player can also get play hints, which only its own model is sent. Changes apply from the next game, except a model, its reasoning and its hints, which can change at any time.' }),
-    providerNote,
+    el('summary', {}, el('strong', { text: '⚙ Players and settings' }), lockTag, settingsLine),
+    el('div', { class: 'muted small', text: 'Set up the game here, then press Start game. Players take turns in this order: drag a player\'s number to change it. Each is a person (you, or a friend at the same screen) or a model. With no person, the models play each other and you watch. A new model player starts on a cheap model we have tested. A model player can also get play hints, which only its own model is sent.' }),
+    lockNote,
     seatList,
-    goneNote,
     el('div', { class: 'grid3' },
       ...optionFields,
-      field('Pause between model moves', delaySel, 'So you can follow the game'),
+      field('Pause between model moves', delaySel, 'So you can follow the game. This one can change during a game.'),
       field('Max tokens per answer', numberField('maxTokens', { min: 1, placeholder: 'provider default' }), 'Empty: the provider\'s default. Reasoning models need room to think.'),
       field('Temperature', numberField('temperature', { min: 0, max: 2, step: 0.1, placeholder: 'default' }), 'Empty: the model\'s default')));
   rememberFold(settings, `game_${game.id}_settings`, false);
 
-  // The provider may change while the game is open: show that provider's models.
+  // The provider may change while the game is open: the setup shows that provider's models; a game on
+  // the board stays on its own provider, and the status says so.
   document.getElementById('provider')?.addEventListener('change', () => { fillModels(); renderSeatEditor(); render(); });
   document.addEventListener('models-changed', () => { if (fillModels()) { renderSeatEditor(); render(); } });
 
@@ -802,7 +923,7 @@ export function gameTable(root, game) {
     game.howTo ? infoBox(`game_${game.id}`, 'How to play · Privacy', ...game.howTo(), el('p', { class: 'muted small', text: 'Privacy: the game runs in your browser and is kept there. Nothing is sent anywhere except the models\' turns, which go with your key to your provider.' })) : null,
     settings,
     el('div', { class: 'gt-play' },
-      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, undoBtn, newBtn, exportBtn), boardBox, seatsBox),
+      el('div', { class: 'gt-main' }, statusBox, el('div', { class: 'row gt-controls' }, continueBtn, stepBtn, pauseBtn, stopBtn, undoBtn, gameBtn, exportBtn), boardBox, seatsBox),
       el('div', { class: 'gt-side' }, el('strong', { text: 'Moves' }), logBox))));
   fillModels();
   renderSeatEditor();

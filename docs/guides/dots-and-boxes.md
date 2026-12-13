@@ -20,11 +20,13 @@ The **How to play · Privacy** box at the top of the game has the rules with a p
 
 ## Your first game
 
-The game is ready to play when you open it: you (**Human**) against **Ada**, on a 3 × 3 board, and you move first. Ada starts on a cheap chat model we have tested, the first one on your key from the same list the tools use. The line above the board says who is playing; press **New game** to start.
+The game is ready to play when you open it: you (**Human**) against **Ada**, on a 3 × 3 board, and you move first. Ada starts on a cheap chat model we have tested, the first one on your key from the same list the tools use. The line above the board says who is playing; press **Start game** to start.
 
 ## Players and settings
 
 The **⚙ Players and settings** bar sits under How to play. It starts folded, showing the players and the board size; click it to open it.
+
+You set up a game here first, then press **Start game**. While a game is on the board, the players and settings are locked: the bar says **locked**, and its fields are greyed out. **Reset** ends the game and unlocks them (see [Playing](#playing)).
 
 Players take turns in the order listed; the first one starts. Each player has a colour, a name and what plays it:
 
@@ -34,13 +36,13 @@ Players take turns in the order listed; the first one starts. Each player has a 
 | Chat model | A chat model from your provider. Type or pick its id in the field next to it; click the field to see the loaded models. Beside it, **Reasoning** sets how much the model thinks before it answers (see below) |
 | Decision model | A decision model, which gives a probability for every open line; the most likely one is played. Only on OpenRouter and Requesty |
 
-- **+ Add player** adds a model player, up to four; with four, the button reads **4 players at most**. **×** removes one, at any time; a game needs at least two, so at two **×** is greyed out.
-- Like other changes to the players, adding or removing one counts from the next game. A player you remove during a game plays on to the end of that game with the model it had, and a note under the players says so.
+- **To change the order**, drag a player's number up or down; the dotted grip beside it is the handle. With the keyboard, Tab to the number and press the up or down arrow. A player's play hints move with it.
+- **+ Add player** adds a model player, up to ten; with ten, the button reads **10 players at most**. **×** removes one; a game needs at least two, so at two **×** is greyed out.
 - A model player without a model on your provider gets a cheap tested chat model, a different one for each player where there are enough. Change it in its field like any other.
 - With no Person among the players, the models play each other and you watch.
 - Each player keeps its model per provider, so switching provider doesn't send one provider's model id to another.
-- A game stays on the provider it started on. If you switch provider during a game, it carries on with that provider and its models, and a note in the settings says so; the next game uses the provider you switched to.
-- Changes to the players and the board apply from the next game. A player's model, reasoning and play hints can change at any time: the next turn uses them.
+- A game stays on the provider it started on, with the models, reasoning and play hints its players had when it started. If you switch provider during a game, it plays on there, and a note above the board says so. Reset sets up the next game on the provider you switched to.
+- **Pause between model moves** is the one setting you can change during a game.
 
 **Reasoning**, for a chat model player: **Model default** sends nothing, so the model thinks as much as it usually does. **Off**, **Low**, **Medium** and **High** ask it to think less or more. More reasoning is slower and costs more (a long think is where most of a game's cost goes); less can play worse.
 
@@ -48,7 +50,7 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - Not every model takes every level. A model that refuses one is asked again with its default, and its move is marked **reasoning refused**. The page remembers this for that model and level.
 - A move made with a level is marked with it, such as **reasoning low**.
 
-**Play hints**, for any model player: open **Play hints** under the player and write advice for its model, such as "Before you pick a line, look for boxes with three sides drawn." Only that player's model gets it, after the rules, every turn. The other players don't.
+**Play hints**, for any model player: open **Play hints** under the player and write advice for its model, such as "Before you pick a line, look for boxes with three sides drawn." Only that player's model gets it, after the rules, every turn. The other players don't. During a game you can still open them to read them.
 
 - The rules every model gets stay the same, with no advice on how to play, so a game compares models fairly. Hints are how you coach one model, try whether a hint helps, or give two players on the same model different advice.
 - A player with hints shows **hints** under its name below the board (hover over it to read them), and in the settings bar.
@@ -64,7 +66,8 @@ Players take turns in the order listed; the first one starts. Each player has a 
 
 ## Playing
 
-- **New game** starts a game with the players and board in the settings. During a game it asks before ending it.
+- **Start game** starts a game with the players and board in the settings. The settings fold away and stay locked until you press Reset.
+- During a game, and after it ends, the same button reads **Reset**. It ends the game, clears the board and unlocks the settings, so you can change them and press **Start game** again. While the game is still being played, it asks first; a model thinking about its answer is cancelled. Export a game before Reset to keep it.
 - The buttons sit above the board, under the line that says whose turn it is.
 - On your turn that line says so, and every open line shows as a dotted line in your colour. Hover over one to see it, and click it to draw it. With the keyboard, Tab to a line and press Enter.
 - When you close a box, the line says which one and that you go again.
@@ -78,7 +81,7 @@ Players take turns in the order listed; the first one starts. Each player has a 
 - When paused, **One move** lets the next model make one move and pauses again, and **Continue** goes on.
 - Under the board, each player's boxes, and what their model has cost in this game.
 - Before a game, the board shows empty in the size you picked.
-- **Export** saves the game as a JSON file (`dots-and-boxes-<date>-<time>.json`). It has the rules the models got, and every move: who made it, the line, and for a model the game state it was sent, its play hints if it had any, its answer, its reason, its reasoning text, the time and the cost. The board is drawn in text at the end. Give it to a model to analyse a game, such as why a model kept giving boxes away. There is never a key in it.
+- **Export** saves the game as a JSON file (`dots-and-boxes-<date>-<time>.json`). It has the rules the models got, each player with the model and reasoning level it played with, and every move: who made it, the line, and for a model the game state it was sent, its play hints if it had any, its answer, its reason, its reasoning text, the time and the cost. The board is drawn in text at the end. Give it to a model to analyse a game, such as why a model kept giving boxes away. There is never a key in it.
 
 ## The moves
 
@@ -100,7 +103,7 @@ Marks after a move:
 
 A model's answer can't be played when it isn't the expected JSON, has no move, or names a line that is already drawn or isn't on the board. The model is then told what was wrong and asked once more. If the second answer can't be played either, or the request fails (a wrong model id, a refused key, no credit), the game waits for you:
 
-- **Try again** asks the same player again, with its current model. Change the model in the settings first if it keeps failing.
+- **Try again** asks the same player again, with the same model. If it keeps failing, skip its turns, or Reset and give it another model.
 - **Skip <name>'s turn** passes the turn to the next player. The skipped turn is in the moves list, and the models see it in the game state.
 - **Its last answer** and **Its reasoning** (folded) show what the model wrote.
 

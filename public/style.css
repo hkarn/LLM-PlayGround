@@ -502,20 +502,35 @@ button.danger { color: var(--err); }
 .gt-settings { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
 .gt-settings[open] { border-bottom: 1px solid var(--border); }
 .gt-seat-list { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.gt-seat-edit { display: grid; grid-template-columns: 18px 40px minmax(90px, 160px) minmax(120px, 170px) minmax(160px, 1fr) auto; gap: 8px; align-items: center; width: 100%; }
+/* One player: its row and, for a model, its play hints under it. Its number is the handle that drags
+   it to another place in the order; while dragged it follows the pointer, raised above the others. */
+.gt-seat-group { display: flex; flex-direction: column; gap: 6px; width: 100%; border-radius: 8px; }
+.gt-seat-group.dragging { position: relative; z-index: 2; background: var(--surface); outline: 1px solid var(--accent); box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
+.gt-seat-edit { display: grid; grid-template-columns: 30px 40px minmax(90px, 160px) minmax(120px, 170px) minmax(160px, 1fr) auto; gap: 8px; align-items: center; width: 100%; }
+.gt-handle { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; width: 30px; height: 28px; padding: 0 3px; border: none; border-radius: 6px; background: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; user-select: none; }
+.gt-handle::before { content: ''; flex: none; width: 6px; height: 12px; background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 / 3px 4px; }
+.gt-handle:hover:not(:disabled), .gt-handle:focus-visible { background: var(--highlight); color: var(--text); }
+.gt-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.gt-seat-group.dragging .gt-handle { cursor: grabbing; background: var(--highlight); color: var(--text); }
+/* Locked during a game: the number stays readable, without the grip. */
+.gt-handle:disabled { opacity: 1; }
+.gt-handle:disabled::before { visibility: hidden; }
+.gt-lock-note { padding: 6px 10px; border-radius: 6px; background: var(--highlight); }
+.gt-settings summary .tag { margin-left: 8px; }
+.gt-settings summary .tag[hidden] { display: none; }
 .gt-seat-edit input[type=color] { width: 40px; height: 28px; padding: 0 2px; }
 /* A chat player's model and, beside it, its reasoning level. */
 .gt-model-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .gt-model-cell > :first-child { flex: 1 1 160px; min-width: 0; }
 .gt-model-cell > select { flex: 0 0 auto; }
 /* A model player's play hints, folded under its row, lined up with the name. */
-.gt-hints { width: 100%; box-sizing: border-box; padding-left: 74px; margin-top: -2px; }
+.gt-hints { width: 100%; box-sizing: border-box; padding-left: 86px; margin-top: -2px; }
 .gc-settings .gt-hints summary { display: list-item; padding: 0; border: none; border-radius: 0; background: none; color: var(--muted); font-weight: 400; font-size: inherit; }
 .gt-hints > div { margin: 4px 0; }
 .gt-hints textarea { display: block; width: 100%; box-sizing: border-box; }
 /* Narrow: number, colour, name and × on the first line; what plays and the model under the name. */
 @media (max-width: 640px) {
-  .gt-seat-edit { grid-template-columns: 18px 40px minmax(0, 1fr) auto; }
+  .gt-seat-edit { grid-template-columns: 30px 40px minmax(0, 1fr) auto; }
   .gt-seat-edit > :nth-child(4), .gt-seat-edit > :nth-child(5) { grid-column: 3; }
   .gt-seat-edit > :last-child { grid-column: 4; grid-row: 1; }
 }

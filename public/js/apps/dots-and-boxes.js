@@ -136,11 +136,13 @@ function result(m) {
 }
 
 // A letter per player for the text board: the first letter of the name not taken by an earlier
-// player (Ada and Adam: A and D), or the player's number.
+// player (Ada and Adam: A and D), or else the first letter of the alphabet still free, so every
+// mark is one letter (a game has at most 10 players).
 function marks(m) {
   const used = new Set();
-  return m.seats.map((p, i) => {
-    const mark = [...String(p.name || '').toUpperCase().replace(/[^A-Z]/g, '')].find((ch) => !used.has(ch)) || String(i + 1);
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  return m.seats.map((p) => {
+    const mark = [...String(p.name || '').toUpperCase().replace(/[^A-Z]/g, ''), ...ABC].find((ch) => !used.has(ch));
     used.add(mark);
     return mark;
   });
@@ -251,8 +253,9 @@ function howTo() {
 export const DOTS_AND_BOXES = {
   id: 'dots-and-boxes',
   noun: 'line',
-  // A first game: you against one model, on a 3 × 3 board (24 lines), you first.
-  seats: { min: 2, max: 4, defaults: [{ name: 'Human', kind: 'person' }, { name: 'Ada', kind: 'chat' }] },
+  // A first game: you against one model, on a 3 × 3 board (24 lines), you first. Up to 10 players:
+  // the rules set no limit, and past that a list of players is hard to set up line by line.
+  seats: { min: 2, max: 10, defaults: [{ name: 'Human', kind: 'person' }, { name: 'Ada', kind: 'chat' }] },
   options: [{ key: 'size', label: 'Board', title: 'Boxes across and down. A 3 × 3 board has 24 lines, a 4 × 4 board 40.', def: 3,
     values: [[2, '2 × 2 boxes (quick)'], [3, '3 × 3 boxes'], [4, '4 × 4 boxes'], [5, '5 × 5 boxes'], [6, '6 × 6 boxes']] }],
   turn: (m) => derive(m).turn,

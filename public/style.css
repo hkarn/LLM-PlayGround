@@ -555,10 +555,20 @@ button.danger { color: var(--err); }
 .gt-entry { display: grid; grid-template-columns: 2.2em auto minmax(0, 1fr); gap: 8px; align-items: start; padding: 6px 4px; border-radius: 8px; }
 .gt-entry:hover { background: var(--highlight); }
 .gt-entry.skipped { opacity: .75; }
-/* The move being made: it fills in while the model's answer streams in. */
-.gt-entry.live { border: 1px solid var(--accent); background: var(--highlight); }
-.gt-entry.live .gt-pre { max-height: 180px; }
-.gt-entry.live .gt-sent .gt-pre { max-height: 120px; }
+/* The answer being written: a fixed box above the moves, one line when folded; open, a pane whose
+   height the user drags at its corner, scrolling as a whole. */
+.gt-live { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.gt-live[hidden] { display: none; }
+.gt-live > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; min-height: 26px; cursor: pointer; list-style: none; white-space: nowrap; overflow: hidden; }
+.gt-live > summary::-webkit-details-marker { display: none; }
+.gt-live > summary::before { content: '▸'; color: var(--muted); flex: none; }
+.gt-live[open] > summary::before { content: '▾'; }
+.gt-live-line { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gt-live-line .gt-avatar { flex: none; width: 20px; height: 20px; font-size: 11px; animation: gc-blink 1.2s infinite; }
+.gt-live-pane { display: grid; align-content: start; gap: 6px; resize: vertical; overflow: auto; min-height: 80px; max-height: 85vh; padding: 8px 10px; border-top: 1px solid var(--border); box-sizing: border-box; }
+.gt-live-pane .gt-pre { max-height: none; overflow: visible; margin: 0; }
+.gt-live-pane [hidden] { display: none; }
+.gt-live-head { color: var(--muted); font-size: 12px; font-weight: 600; margin-top: 4px; }
 .gt-entry .gt-num { text-align: right; padding-top: 5px; font-variant-numeric: tabular-nums; }
 .gt-entry-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .gt-entry-text .tag { margin-left: 6px; }
